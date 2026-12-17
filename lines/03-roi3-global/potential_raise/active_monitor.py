@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import config as cfg
-from .collector import beijing_now, extract_drama_name, oe_api_get, read_primary_access_token
+from .collector import _is_video_material_mode, beijing_now, extract_drama_name, oe_api_get, read_primary_access_token
 from .matcher import (
     TERMINAL_TASK_STATUSES,
     fetch_project_raise_tasks_official,
@@ -293,7 +293,8 @@ def fetch_account_task_material_reports(
 ) -> dict[tuple[str, str], list[dict[str, Any]]]:
     """Query UNI_PROJECT_MATERIAL_DATA grouped by task+material; degrades if material_name conflicts."""
     dim_sets = [
-        ["cdp_project_id", "material_adjustment_id", "material_id", "ad_platform_material_name"],
+        ["cdp_project_id", "material_adjustment_id", "material_id", "ad_platform_material_name", "image_mode"],
+        ["cdp_project_id", "material_adjustment_id", "material_id", "image_mode"],
         ["cdp_project_id", "material_adjustment_id", "material_id"],
     ]
     out: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -302,6 +303,8 @@ def fetch_account_task_material_reports(
     for idx, dims_list in enumerate(dim_sets):
         out.clear()
         conflict_retry = False
+        has_name_dim = "ad_platform_material_name" in dims_list
+        has_mode_dim = "image_mode" in dims_list
         for page in range(1, max(1, int(max_pages)) + 1):
             _rate_limit_wait(cfg.API_MIN_INTERVAL_SEC)
             payload = api_get_fn(
@@ -322,7 +325,7 @@ def fetch_account_task_material_reports(
             )
             code = int(payload.get("code") or 0)
             msg = str(payload.get("message") or "")
-            if code == 40000 and idx == 0 and ("冲突" in msg or "ad_platform_material_name" in msg):
+            if code == 40000 and idx < (len(dim_sets) - 1) and any(tok in msg for tok in ("冲突", "ad_platform_material_name", "image_mode")):
                 conflict_retry = True
                 break
             if code != 0:
@@ -337,13 +340,19 @@ def fetch_account_task_material_reports(
                 mid = str(dims.get("material_id") or "").strip()
                 if not pid or not tid or not mid or tid in {"-", "0"}:
                     continue
+                raw_mode = dims.get("image_mode")
+                if has_mode_dim and not _is_video_material_mode(raw_mode):
+                    continue
+                mname = str(dims.get("ad_platform_material_name") or "").strip()
+                if has_name_dim and mname == "-" and not str(raw_mode or "").strip():
+                    continue
                 cost = _to_float(mets.get("all_stat_cost_trend"))
                 gmv = _to_float(mets.get("all_billing_gmv_24h_trend"))
                 shows = _to_int(mets.get("all_show_cnt_trend"))
                 clicks = _to_int(mets.get("all_click_cnt_trend"))
                 out.setdefault((pid, tid), []).append({
                     "material_id": mid,
-                    "material_name": str(dims.get("ad_platform_material_name") or "").strip(),
+                    "material_name": "" if mname == "-" else mname,
                     "stat_cost": round(cost, 2),
                     "billing_gmv_24h": round(gmv, 2),
                     "roi_24h": round((gmv / cost) if cost > 0 else 0.0, 2),

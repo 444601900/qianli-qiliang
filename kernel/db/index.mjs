@@ -668,11 +668,15 @@ export function getRaiseArchiveStats(db, {
     for (const m of (r.materials || [])) {
       const mid = String(m?.material_id || '').trim();
       if (!mid) continue;
+      const rawMname = String(m?.material_name || '').trim();
+      const rawMode = String(m?.image_mode || '').trim();
+      if (!rawMname || rawMname === '-') continue;
+      if (rawMode && rawMode !== '-' && !rawMode.includes('视频') && !rawMode.toUpperCase().includes('VIDEO')) continue;
       const mKey = `${dName}::${mid}`;
       if (!matBuckets.has(mKey)) {
         matBuckets.set(mKey, {
           material_id: mid,
-          material_name: String(m?.material_name || mid),
+          material_name: rawMname || mid,
           drama_name: dName,
           taskIds: new Set(),
           totalCost: 0,
@@ -681,8 +685,7 @@ export function getRaiseArchiveStats(db, {
       }
       const mb = matBuckets.get(mKey);
       if (!mb.material_name || mb.material_name === mid) {
-        const candName = String(m?.material_name || '').trim();
-        if (candName && candName !== mid) mb.material_name = candName;
+        if (rawMname && rawMname !== mid) mb.material_name = rawMname;
       }
       mb.taskIds.add(r.task_id);
       mb.totalCost += Number(m?.stat_cost || 0);
