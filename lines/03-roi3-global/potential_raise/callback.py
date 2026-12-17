@@ -301,6 +301,12 @@ def _push_card_update(token: str, message_id: str, card: dict[str, Any]) -> dict
 
 def _is_retryable_raise_error(err: str, rq: Any = None) -> bool:
     txt = str(err or "")
+    try:
+        from . import archive as _arc
+        if _arc.is_raise_delete_limit_lock_error(txt):
+            return False
+    except Exception:
+        pass
     if rq is not None and hasattr(rq, "classify_error"):
         try:
             if rq.classify_error(txt) == "retryable":
@@ -553,6 +559,36 @@ def should_stop_existing_on_create(
     return False
 
 
+def _select_conflicting_active_tasks(
+    active_rows: list[dict[str, Any]],
+    *,
+    target_material_ids: list[str] | None = None,
+    target_schedule_id: str = "",
+) -> list[dict[str, Any]]:
+    """精准筛选需要关停的在跑任务：优先按 schedule_id，否则仅选与目标素材冲突（或全素材模式）的任务。"""
+    rows = [r for r in (active_rows or []) if isinstance(r, dict)]
+    sid_target = str(target_schedule_id or "").strip()
+    if sid_target:
+        return [
+            r for r in rows
+            if str(r.get("schedule_id") or r.get("scheduleId") or r.get("task_id") or "").strip() == sid_target
+        ]
+    target_set = {str(x).strip() for x in (target_material_ids or []) if str(x or "").strip()}
+    if not target_set:
+        return rows
+    matched: list[dict[str, Any]] = []
+    for r in rows:
+        mtype = str(r.get("materials_type") or r.get("materialsType") or "").upper()
+        mids = {
+            str(x).strip()
+            for x in (r.get("material_ids") or r.get("materialIds") or [])
+            if str(x or "").strip()
+        }
+        if mtype == "ALL_MATERIALS" or not mids or bool(mids & target_set):
+            matched.append(r)
+    return matched
+
+
 def _stop_project_active_raise_tasks(
     mon: Any,
     headers: dict[str, str],
@@ -560,18 +596,162 @@ def _stop_project_active_raise_tasks(
     *,
     advertiser_id: str = "",
     token: str | None = None,
+    target_material_ids: list[str] | None = None,
+    target_schedule_id: str = "",
+    drama_name: str = "",
+    source: str = "",
+    quota_info: dict[str, Any] | None = None,
+    enforce_quota_guard: bool = True,
+    allow_nodj_fallback: bool = True,
+    record_events_fn: Any = None,
+    quota_fetch_fn: Any = None,
     api_get_fn: Any = None,
     api_post_fn: Any = None,
     sleep_fn: Any = time.sleep,
     max_attempts: int = 3,
 ) -> dict[str, Any]:
-    """关停/删除指定项目下当前在跑的所有素材起量任务（优先 nodj 批量删，失败/无鉴权时自动兜底巨量官方 delete）。"""
+    """精准关停指定项目下冲突的在跑素材起量任务（巨量官方 OpenAPI 优先 + 近7天4次硬熔断 + 台账记账）。"""
     pid = str(project_id or "").strip()
     aid = str(advertiser_id or "").strip()
     if not pid:
         return {"ok": False, "error": "缺少 project_id"}
     last_err = ""
-    if headers or api_post_fn is None:
+
+    from . import archive as _arc
+    eff_quota = dict(quota_info) if isinstance(quota_info, dict) else {}
+    if not eff_quota:
+        if quota_fetch_fn is not None:
+            try:
+                eff_quota = dict((quota_fetch_fn([pid]) or {}).get(pid) or {})
+            except Exception:
+                eff_quota = {}
+        elif enforce_quota_guard:
+            eff_quota = dict((_arc.fetch_project_delete_quota_map([pid]) or {}).get(pid) or {})
+
+    cur_del_cnt = int(eff_quota.get("effectiveDeleteCount") or eff_quota.get("deleteCount7d") or 0)
+    is_locked = bool(eff_quota.get("locked"))
+
+    def _record_deleted(sids: list[str], channel_name: str) -> None:
+        if not sids:
+            return
+        now_iso = beijing_now().isoformat()
+        evs = [
+            {
+                "project_id": pid,
+                "advertiser_id": aid,
+                "schedule_id": sid,
+                "drama_name": drama_name,
+                "source": source,
+                "channel": channel_name,
+                "reason": "单任务提前关停" if target_schedule_id else "停旧开新精准关停",
+                "deleted_at": now_iso,
+            }
+            for sid in sids
+        ]
+        if record_events_fn is not None:
+            try:
+                record_events_fn(evs)
+            except Exception:
+                pass
+        else:
+            _arc.record_project_delete_events(evs)
+
+    eff_token = str(token or "").strip()
+    is_real_mon = getattr(mon, "__name__", "") == "oe_global_monitor"
+    if not eff_token and aid.isdigit() and (is_real_mon or (api_get_fn is None and api_post_fn is None)):
+        try:
+            from . import collector
+            eff_token = str(collector.read_primary_access_token() or "").strip()
+        except Exception:
+            eff_token = ""
+
+    can_official = bool(
+        (eff_token and aid.isdigit() and pid.isdigit())
+        or (api_get_fn is not None and api_post_fn is not None and pid.isdigit())
+    )
+    if can_official:
+        try:
+            from . import collector, matcher
+            active_rows, src = matcher.fetch_active_raise_tasks(
+                aid, pid, eff_token, api_get_fn=(api_get_fn or collector.oe_api_get)
+            )
+            if src != "error" and not active_rows:
+                return {"ok": True, "channel": "official_openapi", "deleted": 0, "deleted_schedule_ids": []}
+            if src != "error":
+                to_delete = _select_conflicting_active_tasks(
+                    active_rows,
+                    target_material_ids=target_material_ids,
+                    target_schedule_id=target_schedule_id,
+                )
+                if not to_delete:
+                    return {
+                        "ok": True,
+                        "channel": "official_openapi",
+                        "deleted": 0,
+                        "deleted_schedule_ids": [],
+                        "skipped_non_conflicting": len(active_rows),
+                    }
+                if enforce_quota_guard and (
+                    is_locked
+                    or cur_del_cnt >= _arc.DELETE_QUOTA_BLOCK_THRESHOLD
+                    or (cur_del_cnt + len(to_delete)) >= _arc.DELETE_QUOTA_LIMIT
+                ):
+                    return {
+                        "ok": False,
+                        "blocked_by_quota": True,
+                        "delete_count_7d": cur_del_cnt,
+                        "needed_deletes": len(to_delete),
+                        "error": (
+                            f"已熔断防封禁：该项目近7天已删 {cur_del_cnt}/4 个在投起量任务"
+                            f"（本次还需删 {len(to_delete)} 个），继续删将触发巨量7天锁死，请取消「停旧开新」或更换项目"
+                        ),
+                    }
+
+                post_fn = api_post_fn or collector.oe_api_post
+                deleted_ids: list[str] = []
+                for row in to_delete:
+                    sid = str(row.get("schedule_id") or row.get("scheduleId") or row.get("task_id") or "").strip()
+                    if not sid:
+                        continue
+                    d_resp = post_fn(
+                        "/open_api/v3.0/oc_project/tools_material_raise/delete/",
+                        {
+                            "advertiser_id": int(aid) if aid.isdigit() else aid,
+                            "project_id": int(pid) if pid.isdigit() else pid,
+                            "schedule_id": int(sid) if sid.isdigit() else sid,
+                        },
+                        eff_token,
+                        attempts=1,
+                    )
+                    if int(d_resp.get("code") or 0) != 0:
+                        d_msg = str(d_resp.get("message") or d_resp.get("msg") or "")
+                        if "已结束" not in d_msg and "不存在" not in d_msg:
+                            last_err = f"巨量官方关停失败 {d_resp.get('code')}: {d_msg}"
+                            _record_deleted(deleted_ids, "official_openapi")
+                            return {"ok": False, "error": last_err, "deleted_schedule_ids": deleted_ids}
+                    deleted_ids.append(sid)
+                if deleted_ids:
+                    _record_deleted(deleted_ids, "official_openapi")
+                    sleep_fn(0.8)
+                    return {
+                        "ok": True,
+                        "channel": "official_openapi",
+                        "deleted": len(deleted_ids),
+                        "deleted_schedule_ids": deleted_ids,
+                        "delete_count_7d": cur_del_cnt + len(deleted_ids),
+                    }
+                return {"ok": True, "channel": "official_openapi", "deleted": 0, "deleted_schedule_ids": []}
+        except Exception as exc:
+            last_err = str(exc)
+
+    if allow_nodj_fallback and headers and hasattr(mon, "internal_post"):
+        if enforce_quota_guard and (is_locked or cur_del_cnt >= _arc.DELETE_QUOTA_BLOCK_THRESHOLD):
+            return {
+                "ok": False,
+                "blocked_by_quota": True,
+                "delete_count_7d": cur_del_cnt,
+                "error": f"已熔断防封禁：该项目近7天已删 {cur_del_cnt}/4 个在投起量任务，请取消「停旧开新」或更换项目",
+            }
         for att in range(1, max(1, int(max_attempts)) + 1):
             try:
                 resp = mon.internal_post(
@@ -593,63 +773,18 @@ def _stop_project_active_raise_tasks(
                     inner_msg = str(data_obj.get("failReason") or data_obj.get("msg") or data_obj.get("message") or "").strip()
                 eff_msg = inner_msg or msg
                 if code in (0, "0", None) and resp.get("success") is not False and not inner_failed:
+                    _record_deleted([f"nodj:{pid}:{int(time.time())}"], "nodj")
                     sleep_fn(0.8)
-                    return {"ok": True, "response": resp, "channel": "nodj"}
+                    return {"ok": True, "response": resp, "channel": "nodj", "deleted": 1}
                 if any(tok in eff_msg for tok in ("暂无", "不存在", "已结束", "无在跑")):
-                    return {"ok": True, "response": resp, "channel": "nodj"}
+                    return {"ok": True, "response": resp, "channel": "nodj", "deleted": 0}
                 last_err = eff_msg or f"code={code}"
             except Exception as exc:
                 last_err = str(exc)
-            if not headers:
-                break
             if att < max_attempts:
                 sleep_fn(0.8)
 
-    eff_token = str(token or "").strip()
-    is_real_mon = getattr(mon, "__name__", "") == "oe_global_monitor"
-    if not eff_token and aid.isdigit() and is_real_mon:
-        try:
-            from . import collector
-            eff_token = str(collector.read_primary_access_token() or "").strip()
-        except Exception:
-            eff_token = ""
-    if eff_token and aid.isdigit() and pid.isdigit():
-        try:
-            from . import collector, matcher
-            active_rows, src = matcher.fetch_active_raise_tasks(
-                aid, pid, eff_token, api_get_fn=(api_get_fn or collector.oe_api_get)
-            )
-            if src != "error" and not active_rows:
-                return {"ok": True, "channel": "official_openapi", "deleted": 0}
-            post_fn = api_post_fn or collector.oe_api_post
-            deleted_ids: list[str] = []
-            for row in active_rows:
-                sid = str(row.get("schedule_id") or row.get("scheduleId") or "").strip()
-                if not sid:
-                    continue
-                d_resp = post_fn(
-                    "/open_api/v3.0/oc_project/tools_material_raise/delete/",
-                    {
-                        "advertiser_id": int(aid),
-                        "project_id": int(pid),
-                        "schedule_id": int(sid) if sid.isdigit() else sid,
-                    },
-                    eff_token,
-                    attempts=1,
-                )
-                if int(d_resp.get("code") or 0) != 0:
-                    d_msg = str(d_resp.get("message") or d_resp.get("msg") or "")
-                    if "已结束" not in d_msg and "不存在" not in d_msg:
-                        last_err = f"巨量官方关停失败 {d_resp.get('code')}: {d_msg}"
-                        return {"ok": False, "error": last_err}
-                deleted_ids.append(sid)
-            if deleted_ids:
-                sleep_fn(0.8)
-                return {"ok": True, "channel": "official_openapi", "deleted_schedule_ids": deleted_ids}
-        except Exception as exc:
-            last_err = str(exc)
-
-    return {"ok": False, "error": last_err or "关停老起量任务失败"}
+    return {"ok": False, "error": last_err or "关停老起量任务失败（缺少巨量官方接口鉴权）"}
 
 
 def _run_batch_create(
@@ -731,6 +866,10 @@ def _run_batch_create(
         "existing_task_policy": eff_policy,
         "stop_existing_tasks": stop_existing,
     }
+    from . import archive as _arc
+    target_pids = [str(t.get("project_id") or "") for t in targets if t.get("project_id")]
+    quota_map = _arc.fetch_project_delete_quota_map(target_pids) if target_pids else {}
+
     for t in targets:
         pid = str(t.get("project_id") or "")
         aid = str(t.get("advertiser_id") or "")
@@ -744,16 +883,34 @@ def _run_batch_create(
             for m in (t.get("materials") or [])
             if m.get("material_id")
         ]
+        proj_quota = quota_map.get(pid) or {}
+        if proj_quota.get("locked"):
+            results.append({
+                "project_id": pid,
+                "project_name": pname,
+                "advertiser_id": aid,
+                "material_ids": [str(m["material_id"]) for m in raw_materials if m.get("material_id")],
+                "ok": False,
+                "locked": True,
+                "error": "🔒 该项目近7天已删4个在投起量任务，已被巨量锁死暂不可新建",
+            })
+            continue
         skipped_active_ids: list[str] = []
         has_all_active = False
         stopped_old_tasks = False
         if stop_existing:
+            mat_ids_for_stop = [str(m["material_id"]) for m in raw_materials if m.get("material_id")]
             stop_res = _stop_project_active_raise_tasks(
                 mon,
                 headers,
                 pid,
                 advertiser_id=aid,
                 token=(oe_token if (getattr(mon, "__name__", "") == "oe_global_monitor" or not headers) else None),
+                target_material_ids=mat_ids_for_stop,
+                drama_name=drama,
+                source=source,
+                quota_info=proj_quota,
+                enforce_quota_guard=True,
                 sleep_fn=sleep_fn,
             )
             if not stop_res.get("ok"):
@@ -761,13 +918,18 @@ def _run_batch_create(
                     "project_id": pid,
                     "project_name": pname,
                     "advertiser_id": aid,
-                    "material_ids": [str(m["material_id"]) for m in raw_materials if m.get("material_id")],
+                    "material_ids": mat_ids_for_stop,
                     "ok": False,
                     "stopped_old_tasks": False,
-                    "error": f"关停老起量任务失败: {stop_res.get('error') or '未知错误'}",
+                    "blocked_by_quota": bool(stop_res.get("blocked_by_quota")),
+                    "error": (
+                        str(stop_res.get("error") or "关停老起量任务失败")
+                        if stop_res.get("blocked_by_quota")
+                        else f"关停老起量任务失败: {stop_res.get('error') or '未知错误'}"
+                    ),
                 })
                 continue
-            stopped_old_tasks = True
+            stopped_old_tasks = bool(stop_res.get("deleted") or stop_res.get("deleted_schedule_ids"))
         else:
             active_tasks: list[dict[str, Any]] = []
             is_real_mon = getattr(mon, "__name__", "") == "oe_global_monitor"
@@ -834,6 +996,8 @@ def _run_batch_create(
                 token=(oe_token if (getattr(mon, "__name__", "") == "oe_global_monitor" or not headers) else None),
             )
             if r.get("success"):
+                if proj_quota.get("locked"):
+                    _arc.clear_project_raise_lock(pid)
                 used_mids = [str(x) for x in (r.get("material_ids") or mat_ids)]
                 results.append({
                     "project_id": pid,
@@ -847,7 +1011,11 @@ def _run_batch_create(
                 })
             else:
                 err = str(r.get("fail_reason") or r.get("error") or "创建返回失败")
-                if _is_retryable_raise_error(err, rq):
+                is_lock_err = _arc.is_raise_delete_limit_lock_error(err)
+                if is_lock_err:
+                    _arc.report_project_raise_lock(pid, advertiser_id=aid, drama_name=drama, lock_reason=err)
+                    results.append({"project_id": pid, "project_name": pname, "advertiser_id": aid, "material_ids": mat_ids, "ok": False, "locked": True, "error": err[:120]})
+                elif _is_retryable_raise_error(err, rq):
                     sub_ticket = f"{ticket[:12]}-{pid[-6:]}"
                     item = rq.build_item(sub_ticket, pid, aid, candidate, sched_name, err, now, True, "", card_message_id="")
                     item["batch_ticket"] = ticket
@@ -859,7 +1027,11 @@ def _run_batch_create(
                     results.append({"project_id": pid, "project_name": pname, "advertiser_id": aid, "material_ids": mat_ids, "ok": False, "error": err[:120]})
         except Exception as exc:
             err = str(exc)
-            if _is_retryable_raise_error(err, rq):
+            is_lock_err = _arc.is_raise_delete_limit_lock_error(err)
+            if is_lock_err:
+                _arc.report_project_raise_lock(pid, advertiser_id=aid, drama_name=drama, lock_reason=err)
+                results.append({"project_id": pid, "project_name": pname, "advertiser_id": aid, "material_ids": mat_ids, "ok": False, "locked": True, "error": err[:120]})
+            elif _is_retryable_raise_error(err, rq):
                 sub_ticket = f"{ticket[:12]}-{pid[-6:]}"
                 item = rq.build_item(sub_ticket, pid, aid, candidate, sched_name, err, now, True, "", card_message_id="")
                 item["batch_ticket"] = ticket
@@ -920,6 +1092,14 @@ def _run_batch_create(
 
 def _short_err_text(err: str) -> str:
     s = str(err or "")
+    try:
+        from . import archive as _arc
+        if _arc.is_raise_delete_limit_lock_error(s):
+            return "🔒 近7天已删4个在投起量任务，巨量已锁死暂不可新建"
+    except Exception:
+        pass
+    if "已熔断防封禁" in s:
+        return s[:120]
     if "40100" in s or "接口总频控" in s:
         return "触发 40100 接口频控，自动重试中…"
     if "已有全部素材起量任务" in s:

@@ -391,6 +391,14 @@ def run_once(
         kept, skipped_ids, has_all = filter_dedup_materials_for_project(selected_mats, active_tasks, now=now)
         return kept, skipped_ids, bool(has_all or not kept)
 
+    quota_map: dict[str, dict[str, Any]] = {}
+    locked_skipped: list[dict[str, Any]] = []
+    try:
+        from .archive import fetch_project_delete_quota_map
+        quota_map = fetch_project_delete_quota_map([str(p.get("project_id") or "") for p in owner_projects if p.get("project_id")])
+    except Exception:
+        quota_map = {}
+
     bundles = match_and_group_by_drama(
         potential,
         owner_projects,
@@ -398,7 +406,11 @@ def run_once(
         top_k=int(live_cfg["orgDramaTopK"]),
         active_task_checker=(None if skip_active_check else _active_checker),
         active_materials_checker=(None if (skip_active_check or default_stop_old) else _active_materials_checker),
+        project_quota_map=quota_map,
+        locked_skipped_out=locked_skipped,
     )
+    if locked_skipped:
+        warnings.append(f"已自动跳过 {len(locked_skipped)} 个巨量7日删任务锁死项目")
 
     if bundles:
         try:
@@ -557,6 +569,7 @@ def run_once(
         "owner_inventory_source": owner_inventory_source,
         "owner_active_projects_count": len(owner_projects),
         "matched_drama_bundles_count": len(bundles),
+        "locked_skipped_projects": locked_skipped,
         "drama_bundles": bundles,
         "sent_cards": sent_cards,
     }

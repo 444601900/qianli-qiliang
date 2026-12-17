@@ -37,8 +37,28 @@ async function body(r){let s='';r.setEncoding('utf8');for await(const part of r)
 function start(handler,p){return new Promise((ok,no)=>{const srv=http.createServer(async(r,res)=>{try{await handler(r,res,new URL(r.url,origin))}catch(e){reply(res,{ok:false,error:e.message},400)}});srv.on('error',no);srv.listen(p,host,()=>ok(srv))})}
 let board,db,ready=false,ws,link='未开启',busy='',timer,job='未启用',cli='未开始',cliBusy=false
 const core=await start(async(r,res,u)=>{
- if(!u.pathname.startsWith(key+prefix+'archive')||r.headers.origin)fail('无权访问')
- const a=u.pathname.slice((key+prefix+'archive').length),q=Object.fromEntries(u.searchParams)
+ if(!u.pathname.startsWith(key+prefix)||r.headers.origin)fail('无权访问')
+ const sub=u.pathname.slice((key+prefix).length),q=Object.fromEntries(u.searchParams)
+ if(sub==='delete-quota'&&r.method==='GET'){
+  const rawPids=q.projectIds||''
+  const projectIds=rawPids?rawPids.split(',').map(x=>x.trim()).filter(Boolean):[]
+  return reply(res,sql.getRaiseDeleteQuotaMap(db,{projectIds,windowDays:Number(q.days||7)}))
+ }
+ if(sub==='delete-events'&&r.method==='POST'){
+  const b=await body(r)
+  const events=Array.isArray(b?.events)?b.events:(b?.event?[b.event]:[])
+  return reply(res,{ok:true,...sql.recordRaiseDeleteEvents(db,events)})
+ }
+ if(sub==='project-lock'&&r.method==='POST'){
+  const b=await body(r)
+  const action=String(b?.action||'lock').trim().toLowerCase()
+  const pid=String(b?.projectId||b?.project_id||'').trim()
+  if(!pid)return reply(res,{ok:false,error:'missing projectId'},400)
+  if(action==='clear')return reply(res,{ok:true,...sql.clearRaiseProjectLock(db,pid)})
+  return reply(res,{ok:true,lock:sql.upsertRaiseProjectLock(db,b)})
+ }
+ if(!sub.startsWith('archive'))fail('未知操作')
+ const a=sub.slice('archive'.length)
  for(const k of ['days','limit','winRoiThreshold'])if(k in q)q[k]=Number(q[k])
  if(r.method==='GET'){
   if(a==='/stats')return reply(res,{ok:true,...sql.getRaiseArchiveStats(db,q)})

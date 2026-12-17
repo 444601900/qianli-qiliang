@@ -804,6 +804,8 @@ def match_and_group_by_drama(
     bad_materials_by_project: dict[str, set[str]] | None = None,
     active_task_checker: Callable[[str, str], bool] | None = None,
     active_materials_checker: Callable[[str, str, list[dict[str, Any]]], tuple[list[dict[str, Any]], list[str], bool]] | None = None,
+    project_quota_map: dict[str, dict[str, Any]] | None = None,
+    locked_skipped_out: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Reverse-match potential materials to owner's active ROI3 projects and select org-wide drama Top-5 materials."""
     pot_by_mid = {str(p["material_id"]): p for p in potential_materials}
@@ -816,9 +818,23 @@ def match_and_group_by_drama(
     org_drama_map = org_by_drama or {}
     bundles: dict[str, dict[str, Any]] = {}
 
+    quota_map = project_quota_map or {}
     for proj in owner_projects:
         pid = str(proj["project_id"])
         aid = str(proj["advertiser_id"])
+        q_info = quota_map.get(pid) or {}
+        if q_info.get("locked"):
+            if locked_skipped_out is not None:
+                locked_skipped_out.append({
+                    "project_id": pid,
+                    "project_name": proj.get("project_name") or pid,
+                    "advertiser_id": aid,
+                    "aweme_name": str(proj.get("aweme_name") or ""),
+                    "lock_reason": q_info.get("lockReason") or "近7天已删除4个在投素材起量任务",
+                    "expires_at": q_info.get("expiresAt") or "",
+                    "delete_count_7d": int(q_info.get("effectiveDeleteCount") or 4),
+                })
+            continue
         bad_set = bad_map.get(pid) or set()
         proj_mats = proj.get("materials") or []
 
@@ -873,6 +889,7 @@ def match_and_group_by_drama(
         })
         for mp in matched_pots:
             bundle["potential_materials"][str(mp["material_id"])] = mp
+        del_cnt_7d = int(q_info.get("effectiveDeleteCount") or q_info.get("deleteCount7d") or 0)
         bundle["targets"].append({
             "project_id": pid,
             "project_name": proj.get("project_name") or pid,
@@ -882,6 +899,8 @@ def match_and_group_by_drama(
             "project_cost_today": round(float(proj.get("project_cost_today") or 0.0), 2),
             "project_gmv_today": round(float(proj.get("project_gmv_today") or 0.0), 2),
             "project_roi_today": round(float(proj.get("project_roi_today") or 0.0), 2),
+            "delete_count_7d": del_cnt_7d,
+            "delete_quota_limit": 4,
             "matched_potential_ids": [str(x["material_id"]) for x in matched_pots],
             "active_conflict_material_ids": active_conflict_ids,
             "materials": selected_mats,

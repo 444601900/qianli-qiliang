@@ -297,6 +297,7 @@ def preview_manual_raise(
     active_task_fn: Callable[..., bool] | None = None,
     project_gmv_fn: Callable[[str], dict[str, float]] | None = None,
     auth_cache_path: Path = cfg.NODJ_AUTH_CACHE_PATH,
+    project_quota_map: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Read-only preview of matching projects & selected materials for manual potential raise."""
     t_start = time.monotonic()
@@ -379,10 +380,33 @@ def preview_manual_raise(
         else None
     )
 
+    quota_map: dict[str, dict[str, Any]] = dict(project_quota_map) if isinstance(project_quota_map, dict) else {}
+    if project_quota_map is None and filtered:
+        try:
+            from .archive import fetch_project_delete_quota_map
+            quota_map = fetch_project_delete_quota_map([str(p.get("project_id") or "") for p in filtered if p.get("project_id")])
+        except Exception:
+            quota_map = {}
+
     def _inspect_one(p: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         pid = str(p.get("project_id") or "")
         aid = str(p.get("advertiser_id") or "")
         aw_name = extract_aweme_name(p)
+        q_info = quota_map.get(pid) or {}
+        if q_info.get("locked"):
+            exp_txt = str(q_info.get("expiresAt") or "")[:16].replace("T", " ")
+            return ("skip", {
+                "project_id": pid,
+                "project_name": p.get("project_name") or pid,
+                "aweme_name": aw_name,
+                "locked": True,
+                "delete_count_7d": int(q_info.get("effectiveDeleteCount") or 4),
+                "expires_at": q_info.get("expiresAt") or "",
+                "reason": (
+                    f"🔒 巨量近7天已删 4/4 个在投起量任务，项目已被锁死暂不可新建"
+                    + (f"（预计解封 {exp_txt}）" if exp_txt else "")
+                ),
+            })
         active_tasks: list[dict[str, Any]] = []
         if active_task_fn is not None:
             raw_act = active_task_fn(aid, pid)
@@ -456,6 +480,7 @@ def preview_manual_raise(
                 })
             chosen = kept
 
+        del_cnt_7d = int(q_info.get("effectiveDeleteCount") or q_info.get("deleteCount7d") or 0)
         pm = project_metrics_map.get(pid) or {}
         return ("target", {
             "project_id": pid,
@@ -467,6 +492,9 @@ def preview_manual_raise(
             "project_cost_today": round(float(pm.get("project_cost_today") or p.get("project_cost_today") or 0.0), 2),
             "project_gmv_today": round(float(pm.get("project_gmv_today") or p.get("project_gmv_today") or 0.0), 2),
             "project_roi_today": round(float(pm.get("project_roi_today") or p.get("project_roi_today") or 0.0), 2),
+            "delete_count_7d": del_cnt_7d,
+            "delete_quota_limit": 4,
+            "stop_old_blocked": bool(del_cnt_7d >= 3),
             "has_active_task": has_act,
             "will_stop_old": bool(has_act and effective_stop_old),
             "skipped_active_material_ids": skipped_active_ids,
@@ -486,6 +514,11 @@ def preview_manual_raise(
             targets.append(item)
         else:
             skipped_projects.append(item)
+
+    if policy == "stop_and_replace":
+        blocked_cnt = sum(1 for t in targets if int(t.get("delete_count_7d") or 0) >= 3)
+        if blocked_cnt:
+            warnings.append(f"命中项目中有 {blocked_cnt} 个近7天已删 ≥3 次，提交时将自动熔断拦截停旧操作以防项目锁死7天")
 
     total_ms = int((time.monotonic() - t_start) * 1000)
     return {

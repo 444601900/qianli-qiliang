@@ -1569,32 +1569,43 @@ def stop_project_raise_task(
         return {"ok": False, "error": "project_id 必须为纯数字"}
 
     cur = now or beijing_now()
+    from . import archive as _arc
     from .callback import _stop_project_active_raise_tasks
 
     cache = _read_json_safe(cache_path, {})
     aid = ""
+    drama_name = ""
     if isinstance(cache, dict) and isinstance(cache.get("tasks"), list):
         for t in cache["tasks"]:
             if str(t.get("project_id") or "") == pid and str(t.get("advertiser_id") or "").strip():
                 aid = str(t.get("advertiser_id") or "").strip()
+                drama_name = str(t.get("drama_name") or "").strip()
                 break
 
-    mon = mon_module or _load_mon_module()
-    headers = nodj_headers
-    if headers is None:
-        try:
+    quota_map = _arc.fetch_project_delete_quota_map([pid])
+    mon = mon_module
+    headers = nodj_headers if nodj_headers is not None else {}
+    if not aid.isdigit():
+        mon = mon or _load_mon_module()
+        if nodj_headers is None:
             headers, _ = get_cached_nodj_headers(mon, now=cur)
-        except Exception:
-            if not aid.isdigit():
-                raise
-            headers = {}
-    res = _stop_project_active_raise_tasks(mon, headers, pid, advertiser_id=aid)
-    if not res.get("ok") and is_auth_error(res.get("error") or ""):
-        try:
-            headers, _ = get_cached_nodj_headers(mon, force_refresh=True, now=cur)
-            res = _stop_project_active_raise_tasks(mon, headers, pid, advertiser_id=aid)
-        except Exception:
-            pass
+    elif mon is None:
+        class _OfficialOnlyMon:
+            __name__ = "official_only"
+        mon = _OfficialOnlyMon()
+
+    res = _stop_project_active_raise_tasks(
+        mon,
+        headers,
+        pid,
+        advertiser_id=aid,
+        target_schedule_id=str(task_id or "").strip(),
+        drama_name=drama_name,
+        source="active_stop",
+        quota_info=quota_map.get(pid),
+        enforce_quota_guard=False,
+        allow_nodj_fallback=(not aid.isdigit()),
+    )
 
     if not res.get("ok"):
         return {"ok": False, "project_id": pid, "task_id": task_id, "error": str(res.get("error") or "关停失败")}
@@ -1622,7 +1633,15 @@ def stop_project_raise_task(
             cache["tasks"].sort(key=lambda t: (1 if t.get("is_active") else 0, _to_float(t.get("stat_cost")), str(t.get("start_time") or "")), reverse=True)
             _atomic_write_json(cache_path, cache)
 
-    return {"ok": True, "project_id": pid, "task_id": task_id, "message": "已关停该项目在跑起量任务"}
+    return {
+        "ok": True,
+        "project_id": pid,
+        "task_id": task_id,
+        "channel": res.get("channel") or "official_openapi",
+        "deleted_schedule_ids": res.get("deleted_schedule_ids") or [],
+        "delete_count_7d": res.get("delete_count_7d"),
+        "message": "已关停该项目在跑起量任务",
+    }
 
 
 def main() -> int:

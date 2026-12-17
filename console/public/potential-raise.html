@@ -1163,11 +1163,41 @@
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--pr-line);font-size:11px;color:var(--pr-mut)">
                   <span class="mono copy-id" data-copy="${esc(t.task_id)}" title="点击复制任务 ID">任务 ${esc(String(t.task_id || '').slice(-8))}${esc(endReasons)}</span>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${renderDeleteQuotaBadge(t.project_id)}</div>
                   ${isAct ? `<button type="button" class="pr-btn ghost-danger js-stop-active" data-pid="${esc(t.project_id)}" data-tid="${esc(t.task_id)}" data-drama="${esc(t.drama_name || '')}" style="height:26px;padding:0 10px;font-size:11.5px">提前关停</button>` : ''}
                 </div>
               </article>`;
           }).join('')}
         </div>`;
+    }
+
+    function getProjectDeleteQuota(pid, fallbackCount = 0) {
+      const q = (snap?.projectDeleteQuota || {})[String(pid || '').trim()] || null;
+      const cnt = Math.max(Number(q?.effectiveDeleteCount ?? q?.deleteCount7d ?? 0), Number(fallbackCount || 0));
+      const locked = Boolean(q?.locked) || cnt >= 4;
+      return {
+        deleteCount7d: cnt,
+        limit: 4,
+        blockThreshold: 3,
+        locked,
+        expiresAt: String(q?.expiresAt || ''),
+        lockReason: String(q?.lockReason || ''),
+      };
+    }
+
+    function renderDeleteQuotaBadge(pid, fallbackCount = 0) {
+      const q = getProjectDeleteQuota(pid, fallbackCount);
+      if (q.locked || q.deleteCount7d >= 4) {
+        const exp = q.expiresAt ? `，预计解封 ${q.expiresAt.slice(0, 16).replace('T', ' ')}` : '';
+        return `<span class="pr-badge err" title="巨量单项目近7天最多删4个在投起量任务${esc(exp)}">🔒 巨量7日锁死(4/4)</span>`;
+      }
+      if (q.deleteCount7d >= 3) {
+        return `<span class="pr-badge err" title="再删1次将触发巨量7天锁死，停旧开新已自动熔断">⚠ 近7日删 ${q.deleteCount7d}/4 · 禁停旧</span>`;
+      }
+      if (q.deleteCount7d >= 1) {
+        return `<span class="pr-badge warn" title="巨量单项目近7天最多删4个在投起量任务">近7日删 ${q.deleteCount7d}/4</span>`;
+      }
+      return '';
     }
 
     function renderDramaHistoryInline(dramaName) {
@@ -1407,7 +1437,7 @@
         const effBudget = draft ? draft.budget : (ro && ro.budget ? Number(ro.budget) : (effSw === 'ON' ? expDefBudget : regDefBudget));
         const effHours = draft ? draft.hours : (ro && ro.hours ? Number(ro.hours) : (effSw === 'ON' ? expDefHours : regDefHours));
         const pendTipTxt = effStopOld
-          ? '⚠ 将先关停所选项目在跑起量任务，再开启新任务'
+          ? '⚠ 慎用：单项目近7天删满4次将锁死7天，已删≥3次自动熔断拦截'
           : `${effSw === 'ON' ? '放量探索模式 · 时长最低 3h' : '常规起量模式'} · 不停旧（冲突素材自动跳过）`;
         const roBadge = ro
           ? `<span class="pr-badge ${ro.adjust_material_switch === 'ON' ? 'both' : 'univ'}">${ro.adjust_material_switch === 'ON' ? '放量探索 ON' : '放量探索 OFF'} · ¥${Math.round(ro.budget || 0)}/${ro.hours || 0}h${ro.stop_existing_tasks ? ' · 停旧开新' : ''}</span>`
@@ -1475,12 +1505,16 @@
               </div>
               <div class="pr-subbox">
                 <div class="pr-subbox-hd"><span>命中你的启用中全域项目（勾选需要起量的项目）</span><span>同剧交集素材</span></div>
-                ${targets.map((t) => `
-                  <label class="pr-item-row" style="cursor:pointer">
+                ${targets.map((t) => {
+                  const q = getProjectDeleteQuota(t.project_id, t.delete_count_7d);
+                  const chkDisabled = (isProc || q.locked) ? 'disabled' : '';
+                  const chkAttr = q.locked ? '' : 'checked';
+                  return `
+                  <label class="pr-item-row" style="cursor:${q.locked ? 'not-allowed' : 'pointer'};${q.locked ? 'opacity:.6' : ''}">
                     <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
-                      <input type="checkbox" class="js-proj-chk" data-ticket="${esc(entry.ticket)}" value="${esc(t.project_id)}" checked ${isProc ? 'disabled' : ''} style="margin-top:3px" />
+                      <input type="checkbox" class="js-proj-chk" data-ticket="${esc(entry.ticket)}" value="${esc(t.project_id)}" ${chkAttr} ${chkDisabled} style="margin-top:3px" />
                       <div class="pr-item-main">
-                        <div class="pr-item-name">${esc((t.project_name || t.project_id || '').slice(0, 50))}</div>
+                        <div class="pr-item-name">${esc((t.project_name || t.project_id || '').slice(0, 50))} ${renderDeleteQuotaBadge(t.project_id, t.delete_count_7d)}</div>
                         <div class="pr-item-meta">
                           <span class="mono">项目 ${esc(t.project_id)}</span>
                           <span class="mono">户 ${esc(t.advertiser_id)}</span>
@@ -1491,8 +1525,8 @@
                       </div>
                     </div>
                     <span class="pr-badge univ">Top ${(t.materials || []).length} 素材</span>
-                  </label>
-                `).join('')}
+                  </label>`;
+                }).join('')}
               </div>
             </div>
           </article>`;
@@ -1979,6 +2013,7 @@
                   <div class="pr-item-main">
                     <div class="pr-item-name">
                       <strong>${esc(t.aweme_name || '-')}</strong> · ${esc(t.project_name || t.project_id)}
+                      ${renderDeleteQuotaBadge(t.project_id, t.delete_count_7d)}
                       ${t.has_active_task ? `<span class="pr-badge ${t.will_stop_old ? 'warn' : ''}" style="margin-left:6px">${t.will_stop_old ? '已有在跑起量 · 将先停旧再开新' : '已有在跑起量 · 未冲突素材继续开'}</span>` : ''}
                       ${(t.skipped_active_material_ids || []).length ? `<span class="pr-badge" style="margin-left:6px">已剔除 ${t.skipped_active_material_ids.length} 条在跑素材</span>` : ''}
                     </div>
@@ -1995,7 +2030,7 @@
                 </div>
               </label>
             `).join('') : '<div class="pr-empty">未命中满足条件的可起量项目（请检查剧名、抖音号或调整「已有起量任务处理方式」重试）</div>'}
-            ${skipped.length ? `<details style="margin-top:4px;font-size:12px;color:var(--pr-mut)"><summary style="cursor:pointer">已跳过项目明细（${skipped.length} 个）</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">${skipped.map((s) => `<div>· ${esc(s.aweme_name || '')} ${esc(s.project_name || s.project_id)} — ${esc(s.reason)}</div>`).join('')}</div></details>` : ''}
+            ${skipped.length ? `<details style="margin-top:4px;font-size:12px;color:var(--pr-mut)"><summary style="cursor:pointer">已跳过项目明细（${skipped.length} 个）</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">${skipped.map((s) => `<div style="${s.locked ? 'color:var(--pr-err);font-weight:600' : ''}">· ${esc(s.aweme_name || '')} ${esc(s.project_name || s.project_id)} — ${esc(s.reason)}</div>`).join('')}</div></details>` : ''}
           </div>
         </article>`;
     }
@@ -2065,7 +2100,13 @@
         const pid = stopBtn.dataset.pid || '';
         const tid = stopBtn.dataset.tid || '';
         const drama = stopBtn.dataset.drama || pid;
-        if (!window.confirm(`确认提前关停《${drama}》项目 ${pid} 的在跑起量任务？`)) return;
+        const q = getProjectDeleteQuota(pid);
+        const cnt = q.deleteCount7d || 0;
+        const highRiskHead = cnt >= 3
+          ? `【极高危警告】该项目近7天已删 ${cnt}/4 次！本次关停将直接撞穿4次上限并导致该项目7天内彻底无法新建素材起量！\n\n`
+          : '';
+        const confirmStopMsg = `${highRiskHead}确认提前关停《${drama}》项目 ${pid} 的起量任务 ${tid || ''}？\n\n⚠ 平台红线：单个项目近 7 天最多删除 4 个在投素材起量任务（当前已删 ${cnt}/4），删满 4 次将导致整个项目 7 天内无法新建起量！`;
+        if (!window.confirm(confirmStopMsg)) return;
         stopBtn.disabled = true;
         stopBtn.textContent = '关停中…';
         try {
@@ -2107,7 +2148,7 @@
         hint.textContent = '项目只要有在跑起量任务，预检直接跳过该项目';
         hint.style.color = 'var(--pr-mut)';
       } else if (stopOld) {
-        hint.textContent = '⚠ 停旧开新模式：提交时将先关停所选项目当前在跑起量任务，再开新任务';
+        hint.textContent = '⚠ 慎用：单项目近7天删满4次将被巨量锁死7天，系统在已删≥3次时自动熔断拦截';
         hint.style.color = 'var(--pr-warn)';
       } else {
         hint.textContent = '默认不停旧：保留老任务，对应素材当前已在跑将自动剔除或跳过';
@@ -2298,7 +2339,7 @@
       }
       if (tip) {
         tip.textContent = stopOld
-          ? '⚠ 将先关停所选项目在跑起量任务，再开启新任务'
+          ? '⚠ 慎用：单项目近7天删满4次将锁死7天，已删≥3次自动熔断拦截'
           : `${sw === 'ON' ? '放量探索模式 · 时长最低 3h' : '常规起量模式'} · 不停旧（冲突素材自动跳过）`;
         tip.classList.toggle('on', stopOld);
       }

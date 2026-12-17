@@ -830,3 +830,211 @@ export function markRaiseArchiveBitableSynced(db, updates = []) {
   }
   return { updated };
 }
+
+/**
+ * 批量记录单项目删除在投素材起量任务事件（按 project_id + schedule_id 幂等去重）。
+ */
+export function recordRaiseDeleteEvents(db, events = []) {
+  const list = Array.isArray(events) ? events : [];
+  if (!list.length) return { inserted: 0, skipped: 0 };
+  const ts = nowIso();
+  const stmt = db.prepare(`
+    INSERT OR IGNORE INTO raise_delete_events (
+      project_id, advertiser_id, schedule_id, drama_name,
+      source, channel, reason, deleted_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  let inserted = 0;
+  let skipped = 0;
+  db.exec('BEGIN');
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const ev = list[i] || {};
+      const pid = String(ev.project_id || ev.projectId || '').trim();
+      if (!pid) {
+        skipped += 1;
+        continue;
+      }
+      const sid = String(ev.schedule_id || ev.scheduleId || '').trim() || `nodj:${pid}:${Date.now()}:${i}`;
+      const aid = String(ev.advertiser_id || ev.advertiserId || '').trim();
+      const drama = String(ev.drama_name || ev.dramaName || '').trim();
+      const source = String(ev.source || '').trim();
+      const channel = String(ev.channel || '').trim();
+      const reason = String(ev.reason || '').trim();
+      const deletedAt = String(ev.deleted_at || ev.deletedAt || ts).trim() || ts;
+      const info = stmt.run(pid, aid, sid, drama, source, channel, reason, deletedAt, ts);
+      if (Number(info.changes || 0) > 0) inserted += 1;
+      else skipped += 1;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+  return { inserted, skipped };
+}
+
+/**
+ * 登记或更新项目因触发「近7天已删4个在投起量任务」导致的平台锁死状态。
+ */
+export function upsertRaiseProjectLock(db, lock = {}) {
+  const pid = String(lock.project_id || lock.projectId || '').trim();
+  if (!pid) throw new Error('missing project_id');
+  const ts = nowIso();
+  const lockedAt = String(lock.locked_at || lock.lockedAt || ts).trim() || ts;
+  const lockedMs = Date.parse(lockedAt) || Date.now();
+  const cutoffIso = new Date(lockedMs - 7 * 86400 * 1000).toISOString();
+
+  let expiresAt = String(lock.expires_at || lock.expiresAt || '').trim();
+  if (!expiresAt) {
+    const earliestRow = db.prepare(`
+      SELECT deleted_at FROM raise_delete_events
+      WHERE project_id = ? AND deleted_at >= ?
+      ORDER BY deleted_at ASC LIMIT 1
+    `).get(pid, cutoffIso);
+    const earliestMs = earliestRow?.deleted_at ? Date.parse(earliestRow.deleted_at) : NaN;
+    if (Number.isFinite(earliestMs) && (earliestMs + 7 * 86400 * 1000) > (lockedMs + 12 * 3600 * 1000)) {
+      expiresAt = new Date(earliestMs + 7 * 86400 * 1000).toISOString();
+    } else {
+      expiresAt = new Date(lockedMs + 7 * 86400 * 1000).toISOString();
+    }
+  }
+
+  const aid = String(lock.advertiser_id || lock.advertiserId || '').trim();
+  const drama = String(lock.drama_name || lock.dramaName || '').trim();
+  const lockReason = String(lock.lock_reason || lock.lockReason || '当前项目近7天内已删除4个在投的素材起量任务，暂不可新建').trim();
+  const reportedCount = Math.max(4, Number(lock.reported_delete_count || lock.reportedDeleteCount || 4) || 4);
+
+  db.prepare(`
+    INSERT INTO raise_project_locks (
+      project_id, advertiser_id, drama_name, lock_reason,
+      reported_delete_count, locked_at, expires_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(project_id) DO UPDATE SET
+      advertiser_id = CASE WHEN excluded.advertiser_id <> '' THEN excluded.advertiser_id ELSE raise_project_locks.advertiser_id END,
+      drama_name = CASE WHEN excluded.drama_name <> '' THEN excluded.drama_name ELSE raise_project_locks.drama_name END,
+      lock_reason = CASE WHEN excluded.lock_reason <> '' THEN excluded.lock_reason ELSE raise_project_locks.lock_reason END,
+      reported_delete_count = MAX(raise_project_locks.reported_delete_count, excluded.reported_delete_count),
+      locked_at = excluded.locked_at,
+      expires_at = CASE WHEN excluded.expires_at > raise_project_locks.expires_at THEN excluded.expires_at ELSE raise_project_locks.expires_at END,
+      updated_at = excluded.updated_at
+  `).run(pid, aid, drama, lockReason, reportedCount, lockedAt, expiresAt, ts);
+
+  const row = db.prepare(`SELECT * FROM raise_project_locks WHERE project_id = ?`).get(pid);
+  return row ? {
+    projectId: row.project_id,
+    advertiserId: row.advertiser_id,
+    dramaName: row.drama_name,
+    lockReason: row.lock_reason,
+    reportedDeleteCount: Number(row.reported_delete_count || 4),
+    lockedAt: row.locked_at,
+    expiresAt: row.expires_at,
+    updatedAt: row.updated_at,
+  } : null;
+}
+
+/**
+ * 清除项目锁死状态（当后续真实建单成功说明已解封时调用）。
+ */
+export function clearRaiseProjectLock(db, projectId) {
+  const pid = String(projectId || '').trim();
+  if (!pid) return { cleared: 0 };
+  const info = db.prepare(`DELETE FROM raise_project_locks WHERE project_id = ?`).run(pid);
+  return { cleared: Number(info.changes || 0) };
+}
+
+/**
+ * 按 project_id 聚合近 N 天删除在投起量任务配额与锁死状态（7 天上限 4 次，>=3 次硬熔断）。
+ */
+export function getRaiseDeleteQuotaMap(db, { projectIds = [], windowDays = 7, nowIsoStr = '' } = {}) {
+  const effDays = Math.max(1, Number(windowDays || 7) || 7);
+  const nowMs = (nowIsoStr ? Date.parse(nowIsoStr) : NaN) || Date.now();
+  const cutoffMs = nowMs - effDays * 86400 * 1000;
+  const ids = [...new Set((Array.isArray(projectIds) ? projectIds : []).map((x) => String(x || '').trim()).filter(Boolean))];
+
+  let eventRows = [];
+  let lockRows = [];
+  if (ids.length > 0) {
+    const placeholders = ids.map(() => '?').join(',');
+    eventRows = db.prepare(`
+      SELECT * FROM raise_delete_events
+      WHERE project_id IN (${placeholders})
+      ORDER BY deleted_at DESC
+    `).all(...ids);
+    lockRows = db.prepare(`
+      SELECT * FROM raise_project_locks
+      WHERE project_id IN (${placeholders})
+    `).all(...ids);
+  } else {
+    eventRows = db.prepare(`SELECT * FROM raise_delete_events ORDER BY deleted_at DESC`).all();
+    lockRows = db.prepare(`SELECT * FROM raise_project_locks`).all();
+  }
+
+  const eventsByPid = new Map();
+  for (const r of eventRows) {
+    const ms = Date.parse(r.deleted_at || '');
+    if (!Number.isFinite(ms) || ms < cutoffMs) continue;
+    const pid = String(r.project_id || '').trim();
+    if (!pid) continue;
+    if (!eventsByPid.has(pid)) eventsByPid.set(pid, []);
+    eventsByPid.get(pid).push({
+      projectId: pid,
+      advertiserId: r.advertiser_id || '',
+      scheduleId: r.schedule_id || '',
+      dramaName: r.drama_name || '',
+      source: r.source || '',
+      channel: r.channel || '',
+      reason: r.reason || '',
+      deletedAt: r.deleted_at || '',
+      _ms: ms,
+    });
+  }
+
+  const lockByPid = new Map();
+  for (const l of lockRows) {
+    const pid = String(l.project_id || '').trim();
+    if (!pid) continue;
+    const expMs = Date.parse(l.expires_at || '');
+    if (Number.isFinite(expMs) && expMs > nowMs) {
+      lockByPid.set(pid, l);
+    }
+  }
+
+  const allPids = new Set([...ids, ...eventsByPid.keys(), ...lockByPid.keys()]);
+  const projects = {};
+  for (const pid of allPids) {
+    const list = eventsByPid.get(pid) || [];
+    const activeLock = lockByPid.get(pid) || null;
+    const deleteCount7d = list.length;
+    const locked = Boolean(activeLock || deleteCount7d >= 4);
+    const effectiveDeleteCount = locked
+      ? Math.max(deleteCount7d, Number(activeLock?.reported_delete_count || 4))
+      : deleteCount7d;
+    const earliestMs = list.length ? Math.min(...list.map((x) => x._ms)) : NaN;
+    const latestMs = list.length ? Math.max(...list.map((x) => x._ms)) : NaN;
+    const expiresAt = activeLock?.expires_at || (Number.isFinite(earliestMs) ? new Date(earliestMs + effDays * 86400 * 1000).toISOString() : '');
+    projects[pid] = {
+      projectId: pid,
+      deleteCount7d,
+      effectiveDeleteCount,
+      limit: 4,
+      blockThreshold: 3,
+      remainingSafeDeletes: Math.max(0, 3 - effectiveDeleteCount),
+      locked,
+      lockReason: activeLock?.lock_reason || (deleteCount7d >= 4 ? '近7天已删除4个在投素材起量任务' : ''),
+      lockedAt: activeLock?.locked_at || '',
+      expiresAt,
+      earliestDeleteAt: Number.isFinite(earliestMs) ? new Date(earliestMs).toISOString() : '',
+      latestDeleteAt: Number.isFinite(latestMs) ? new Date(latestMs).toISOString() : '',
+      recentDeletes: list.slice(0, 5).map(({ _ms, ...rest }) => rest),
+    };
+  }
+
+  return {
+    ok: true,
+    windowDays: effDays,
+    limit: 4,
+    blockThreshold: 3,
+    projects,
+  };
+}

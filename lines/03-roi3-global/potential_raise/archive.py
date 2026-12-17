@@ -17,6 +17,16 @@ from . import config as cfg
 from .collector import beijing_now, oe_api_get, read_primary_access_token
 
 DEFAULT_CORE_URL = os.environ.get("DRAMA_OS_CORE_URL", "http://127.0.0.1:19972").rstrip("/")
+DELETE_QUOTA_LIMIT = 4
+DELETE_QUOTA_BLOCK_THRESHOLD = 3
+
+
+def is_raise_delete_limit_lock_error(err: Any) -> bool:
+    """判定报错是否属于巨量引擎「单项目近7天已删4个在投素材起量任务，暂不可新建」锁死错误。"""
+    txt = str(err or "")
+    if "已删除" in txt and "素材起量任务" in txt:
+        return ("暂不可新建" in txt) or ("40000" in txt) or ("7 天" in txt) or ("7天" in txt)
+    return False
 
 
 def _core_get(path: str, params: dict[str, Any] | None = None, *, core_url: str = DEFAULT_CORE_URL, timeout: float = 8.0) -> dict[str, Any]:
@@ -417,22 +427,201 @@ def maybe_auto_finalize_and_sync(
     return {"ok": True, "skipped": False, "finalize": fin_res, "bitable": bitable_res}
 
 
+def fetch_project_delete_quota_map(
+    project_ids: list[str] | None = None,
+    *,
+    days: int = 7,
+    core_url: str = DEFAULT_CORE_URL,
+    get_fn: Callable[[str, dict[str, Any] | None], dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Query core SQLite for per-project 7-day delete quota & lock status (safe {} on error)."""
+    try:
+        fn = get_fn or (lambda p, q: _core_get(p, q, core_url=core_url, timeout=3.0))
+        params: dict[str, Any] = {"days": max(1, int(days or 7))}
+        clean_ids = sorted({str(x or "").strip() for x in (project_ids or []) if str(x or "").strip()})
+        if clean_ids:
+            params["projectIds"] = ",".join(clean_ids)
+        resp = fn("/api/potential-raise/delete-quota", params)
+        projs = resp.get("projects")
+        return projs if isinstance(projs, dict) else {}
+    except Exception:
+        return {}
+
+
+def record_project_delete_events(
+    events: list[dict[str, Any]],
+    *,
+    core_url: str = DEFAULT_CORE_URL,
+    post_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Record deleted in-flight raise task event(s) to core SQLite."""
+    clean = [dict(ev) for ev in (events or []) if isinstance(ev, dict) and str(ev.get("project_id") or ev.get("projectId") or "").strip()]
+    if not clean:
+        return {"ok": True, "inserted": 0, "skipped": 0}
+    try:
+        fn = post_fn or (lambda p, b: _core_post(p, b, core_url=core_url, timeout=3.0))
+        return fn("/api/potential-raise/delete-events", {"events": clean})
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def report_project_raise_lock(
+    project_id: str,
+    *,
+    advertiser_id: str = "",
+    drama_name: str = "",
+    lock_reason: str = "",
+    reported_delete_count: int = DELETE_QUOTA_LIMIT,
+    locked_at: str = "",
+    core_url: str = DEFAULT_CORE_URL,
+    post_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Persist platform 7-day delete-limit lock on a project into core SQLite."""
+    pid = str(project_id or "").strip()
+    if not pid:
+        return {"ok": False, "error": "missing project_id"}
+    try:
+        fn = post_fn or (lambda p, b: _core_post(p, b, core_url=core_url, timeout=3.0))
+        payload: dict[str, Any] = {
+            "action": "lock",
+            "projectId": pid,
+            "advertiserId": str(advertiser_id or "").strip(),
+            "dramaName": str(drama_name or "").strip(),
+            "lockReason": str(lock_reason or "").strip(),
+            "reportedDeleteCount": max(DELETE_QUOTA_LIMIT, int(reported_delete_count or DELETE_QUOTA_LIMIT)),
+        }
+        if locked_at:
+            payload["lockedAt"] = str(locked_at)
+        return fn("/api/potential-raise/project-lock", payload)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def clear_project_raise_lock(
+    project_id: str,
+    *,
+    core_url: str = DEFAULT_CORE_URL,
+    post_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Clear project delete-limit lock after a real create succeeds."""
+    pid = str(project_id or "").strip()
+    if not pid:
+        return {"ok": False, "error": "missing project_id"}
+    try:
+        fn = post_fn or (lambda p, b: _core_post(p, b, core_url=core_url, timeout=3.0))
+        return fn("/api/potential-raise/project-lock", {"action": "clear", "projectId": pid})
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def backfill_delete_quota_from_history(
+    history_path: Path = cfg.HISTORY_LOG_PATH,
+    *,
+    days: int = 7,
+    now: datetime | None = None,
+    core_url: str = DEFAULT_CORE_URL,
+    post_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Backfill recent N-day stop_existing_tasks deletions and 40000 lock errors from batch_history.jsonl."""
+    cur = now or beijing_now()
+    cutoff = cur - timedelta(days=max(1, int(days or 7)))
+    if not history_path.exists():
+        return {"ok": True, "events_found": 0, "locks_found": 0, "inserted": 0}
+
+    events: list[dict[str, Any]] = []
+    locks: dict[str, dict[str, Any]] = {}
+    for raw in history_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            row = json.loads(s)
+        except Exception:
+            continue
+        at_str = str(row.get("at") or "").strip()
+        if not at_str:
+            continue
+        try:
+            at_dt = datetime.fromisoformat(at_str)
+            if at_dt.tzinfo is None and cur.tzinfo is not None:
+                at_dt = at_dt.replace(tzinfo=cur.tzinfo)
+            if at_dt < cutoff:
+                continue
+        except Exception:
+            continue
+        drama = str(row.get("drama_name") or "").strip()
+        source = str(row.get("source") or "").strip()
+        for item in (row.get("results") or []):
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("project_id") or "").strip()
+            aid = str(item.get("advertiser_id") or "").strip()
+            if not pid:
+                continue
+            err = str(item.get("error") or "")
+            if is_raise_delete_limit_lock_error(err):
+                prev = locks.get(pid)
+                if not prev or at_str > prev["locked_at"]:
+                    locks[pid] = {
+                        "project_id": pid,
+                        "advertiser_id": aid,
+                        "drama_name": drama,
+                        "lock_reason": err,
+                        "locked_at": at_str,
+                    }
+            if item.get("stopped_old_tasks") is True:
+                events.append({
+                    "project_id": pid,
+                    "advertiser_id": aid,
+                    "schedule_id": f"hist_stop:{pid}:{at_str[:19]}",
+                    "drama_name": drama,
+                    "source": source or "history_backfill",
+                    "channel": "legacy",
+                    "reason": "历史停旧开新记录回填",
+                    "deleted_at": at_str,
+                })
+
+    ev_res = record_project_delete_events(events, core_url=core_url, post_fn=post_fn) if events else {"ok": True, "inserted": 0, "skipped": 0}
+    lock_results: list[dict[str, Any]] = []
+    for lk in locks.values():
+        lock_results.append(report_project_raise_lock(
+            lk["project_id"],
+            advertiser_id=lk["advertiser_id"],
+            drama_name=lk["drama_name"],
+            lock_reason=lk["lock_reason"],
+            locked_at=lk["locked_at"],
+            core_url=core_url,
+            post_fn=post_fn,
+        ))
+    return {
+        "ok": True,
+        "events_found": len(events),
+        "locks_found": len(locks),
+        "inserted": int(ev_res.get("inserted") or 0),
+        "skipped": int(ev_res.get("skipped") or 0),
+        "locked_project_ids": sorted(locks.keys()),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Potential raise SQLite archive & 24h finalization CLI")
     parser.add_argument("--finalize", action="store_true", help="Finalize tasks ended >= 24h ago")
     parser.add_argument("--backfill-days", type=int, default=0, help="Backfill past N days into SQLite archive")
-    parser.add_argument("--stats", action="store_true", help="Query aggregated stats from :8890")
+    parser.add_argument("--backfill-delete-quota", action="store_true", help="Backfill 7d delete events and 40000 locks from batch_history")
+    parser.add_argument("--stats", action="store_true", help="Query aggregated stats from core")
     parser.add_argument("--days", type=int, default=7)
     args = parser.parse_args()
 
-    if args.backfill_days > 0:
+    if args.backfill_delete_quota:
+        res = backfill_delete_quota_from_history(days=args.days)
+    elif args.backfill_days > 0:
         res = backfill_archive_days(args.backfill_days)
     elif args.finalize:
         res = finalize_due_raise_tasks()
     elif args.stats:
         res = _core_get("/api/potential-raise/archive/stats", {"days": args.days})
     else:
-        res = {"ok": False, "error": "请指定 --finalize、--backfill-days N 或 --stats"}
+        res = {"ok": False, "error": "请指定 --finalize、--backfill-days N、--backfill-delete-quota 或 --stats"}
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("ok", True) else 1
 

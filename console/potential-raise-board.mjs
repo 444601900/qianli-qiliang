@@ -234,9 +234,13 @@ export async function readPotentialRaiseSnapshot({
     return !Number.isFinite(exp) || exp > nowMs;
   });
 
-  const archiveStats = await fetchCoreArchiveJson('/api/potential-raise/archive/stats', { days: 7 }, { coreUrl, fetcher });
+  const [archiveStats, quotaResp] = await Promise.all([
+    fetchCoreArchiveJson('/api/potential-raise/archive/stats', { days: 7 }, { coreUrl, fetcher }),
+    fetchCoreArchiveJson('/api/potential-raise/delete-quota', { days: 7 }, { coreUrl, fetcher }),
+  ]);
   const dramaHistoryProfiles = (archiveStats && typeof archiveStats.dramaProfiles === 'object') ? archiveStats.dramaProfiles : {};
   const archiveOverview = (archiveStats && typeof archiveStats.overview === 'object') ? archiveStats.overview : null;
+  const projectDeleteQuota = (quotaResp && typeof quotaResp.projects === 'object') ? quotaResp.projects : {};
 
   const retryItems = Object.values(retryRaw.items || {});
   const bjToday = new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -318,6 +322,7 @@ export async function readPotentialRaiseSnapshot({
     cooldowns,
     dramaHistoryProfiles,
     archiveOverview,
+    projectDeleteQuota,
     bitableStatus: {
       enabled: Boolean(cfg.bitableEnabled),
       configured: Boolean(cfg.bitableAppToken && cfg.bitableTableId),

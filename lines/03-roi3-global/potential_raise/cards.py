@@ -123,7 +123,7 @@ def _build_raise_controls_elements(c: dict[str, Any]) -> list[dict[str, Any]]:
         "checked": False,
         "text": {
             "tag": "lark_md",
-            "content": "停旧开新 <font color='grey'>（勾选后先关停该项目已有在跑起量任务，默认关闭）</font>",
+            "content": "停旧开新 <font color='red'>（慎用：单项目近7天删满4次锁死，≥3次自动熔断；默认关闭）</font>",
         },
     }
 
@@ -349,10 +349,16 @@ def build_drama_batch_card(bundle: dict[str, Any], ticket: str, expires_at: date
         p_roi = float(t.get("project_roi_today") or 0)
         has_p_met = any(k in t for k in ("project_cost_today", "project_gmv_today", "project_roi_today")) or p_cost > 0 or p_gmv > 0
         aweme = _extract_aweme_short(t)
+        del_cnt = int(t.get("delete_count_7d") or 0)
+        del_badge = ""
+        if del_cnt >= 3:
+            del_badge = f" · <font color='red'>⚠近7日删{del_cnt}/4(禁停旧)</font>"
+        elif del_cnt > 0:
+            del_badge = f" · <font color='orange'>近7日删{del_cnt}/4</font>"
         cost_col = f"**¥{p_cost:,.0f}**\n<font color='grey'>GMV ¥{p_gmv:,.0f}</font>" if has_p_met else "<font color='grey'>—</font>"
         roi_md = _fmt_roi_md(p_roi, has_value=has_p_met and (p_cost > 0 or p_gmv > 0 or p_roi > 0), prefix="ROI ")
         proj_rows.append([
-            f"**{aweme}**\n<font color='grey'>…{pid[-8:]}</font>",
+            f"**{aweme}**\n<font color='grey'>…{pid[-8:]}</font>{del_badge}",
             cost_col,
             f"{roi_md}\n<text_tag color='blue'>Top{len(mats)}</text_tag>",
         ])
@@ -718,6 +724,18 @@ def build_digest_summary_card(
         primary_items = low_roi_items
         low_roi_items = []
 
+    def _extract_bundle_mat_metrics(b: dict[str, Any]) -> tuple[float, float, float, float, bool]:
+        pots = b.get("potential_materials") or []
+        top_p = pots[0] if pots and isinstance(pots[0], dict) else {}
+        cost = float(top_p.get("org_cost_today") or b.get("max_org_cost") or b.get("max_org_score") or 0)
+        gmv = float(top_p.get("org_gmv_today") or b.get("max_org_gmv") or 0)
+        roi = float(top_p.get("org_roi_today") or b.get("top_org_roi") or 0)
+        if roi <= 0 and cost > 0 and gmv > 0:
+            roi = gmv / cost
+        has_univ = ("universal" in (top_p.get("lines") or [])) or gmv > 0 or roi > 0
+        rate = float(b.get("max_1h_delta") or 0)
+        return cost, gmv, roi, rate, has_univ
+
     def _to_row(b: dict[str, Any]) -> list[str]:
         drama = str(b.get("drama_name") or "未知剧目")
         targets = b.get("targets") or []
@@ -729,12 +747,17 @@ def build_digest_summary_card(
         aw_txt = "/".join(a.replace("漫剧屋", "").replace("漫剧社", "") for a in aw_list[:3])
         if len(aw_list) > 3:
             aw_txt += f"+{len(aw_list) - 3}"
-        score = float(b.get("max_org_score") or 0)
-        rate = float(b.get("max_1h_delta") or 0)
+        cost, gmv, roi, rate, has_univ = _extract_bundle_mat_metrics(b)
         rate_md = f"<font color='orange'>¥{rate:,.0f}/h</font>" if rate > 0 else "<font color='grey'>当日达标</font>"
+        line1 = f"耗 **¥{cost:,.0f}** · {rate_md}"
+        line2 = (
+            f"<font color='grey'>GMV ¥{gmv:,.0f}</font> · {_fmt_roi_md(roi, prefix='ROI ')}"
+            if has_univ
+            else "<font color='grey'>常规线 · 无全域GMV</font>"
+        )
         return [
             f"**{drama}**\n<font color='grey'>{len(targets)}项 · {aw_txt or '—'}</font>",
-            f"**¥{score:,.0f}**\n{rate_md}",
+            f"{line1}\n{line2}",
             _fmt_history_cell(b.get("history_profile")),
         ]
 
@@ -752,9 +775,9 @@ def build_digest_summary_card(
             ),
         },
         *_build_grid_table(
-            ["剧名 / 命中项目", "本组织 潜力信号", "近7日起量战绩"],
+            ["剧名 / 命中项目", "本组织 潜力素材", "近7日起量战绩"],
             [_to_row(b) for b, _ in primary_items],
-            [5, 3, 3],
+            [5, 4, 3],
             ["left", "right", "right"],
         ),
     ]
@@ -774,24 +797,26 @@ def build_digest_summary_card(
                 "icon_expanded_angle": -180,
             },
             "elements": _build_grid_table(
-                ["剧名 / 命中项目", "本组织 潜力信号", "近7日起量战绩"],
+                ["剧名 / 命中项目", "本组织 潜力素材", "近7日起量战绩"],
                 [_to_row(b) for b, _ in low_roi_items],
-                [5, 3, 3],
+                [5, 4, 3],
                 ["left", "right", "right"],
             ),
         })
 
     ordered_for_select = [*primary_items, *low_roi_items]
-    select_options = [
-        {
-            "text": {
-                "tag": "plain_text",
-                "content": f"{b.get('drama_name')}（{len(b.get('targets') or [])}项 · 时速¥{float(b.get('max_1h_delta') or 0):,.0f}/h）",
-            },
+    select_options = []
+    for b, st in ordered_for_select:
+        cost, gmv, roi, rate, has_univ = _extract_bundle_mat_metrics(b)
+        opt_txt = (
+            f"{b.get('drama_name')}（{len(b.get('targets') or [])}项 · 耗¥{cost:,.0f} · GMV¥{gmv:,.0f} · ROI {roi:.2f}）"
+            if has_univ
+            else f"{b.get('drama_name')}（{len(b.get('targets') or [])}项 · 耗¥{cost:,.0f} · 时速¥{rate:,.0f}/h）"
+        )
+        select_options.append({
+            "text": {"tag": "plain_text", "content": opt_txt},
             "value": st,
-        }
-        for b, st in ordered_for_select
-    ]
+        })
 
     body_elements.append({
         "tag": "form",

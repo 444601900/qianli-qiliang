@@ -183,4 +183,30 @@ CREATE TABLE IF NOT EXISTS raise_task_archive (
 CREATE INDEX IF NOT EXISTS idx_raise_archive_date ON raise_task_archive(task_date, drama_name);
 CREATE INDEX IF NOT EXISTS idx_raise_archive_drama ON raise_task_archive(drama_name, task_date);
 CREATE INDEX IF NOT EXISTS idx_raise_archive_finalize ON raise_task_archive(finalize_state, real_end_time);
+
+CREATE TABLE IF NOT EXISTS raise_delete_events (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id     TEXT NOT NULL,
+  advertiser_id  TEXT NOT NULL DEFAULT '',
+  schedule_id    TEXT NOT NULL,
+  drama_name     TEXT NOT NULL DEFAULT '',
+  source         TEXT NOT NULL DEFAULT '',
+  channel        TEXT NOT NULL DEFAULT '',
+  reason         TEXT NOT NULL DEFAULT '',
+  deleted_at     TEXT NOT NULL,
+  created_at     TEXT NOT NULL,
+  UNIQUE(project_id, schedule_id)
+);
+CREATE INDEX IF NOT EXISTS idx_raise_del_proj_at ON raise_delete_events(project_id, deleted_at);
+
+CREATE TABLE IF NOT EXISTS raise_project_locks (
+  project_id            TEXT PRIMARY KEY,
+  advertiser_id         TEXT NOT NULL DEFAULT '',
+  drama_name            TEXT NOT NULL DEFAULT '',
+  lock_reason           TEXT NOT NULL DEFAULT '',
+  reported_delete_count INTEGER NOT NULL DEFAULT 4,
+  locked_at             TEXT NOT NULL,
+  expires_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL
+);
 `;
