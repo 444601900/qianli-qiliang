@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path'
 import {spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import * as sql from './kernel/db/index.mjs'
-import {update,startChecks,status as updateStatus} from './launcher/bootstrap.mjs'
+import {update as cloudUpdate,startChecks,status as updateStatus} from './launcher/bootstrap.mjs'
 const ui=Object.fromEntries(['guide.html','potential-raise.html','subpage.js','subpage.css','v2-theme.css']
   .map(name=>[name,fs.readFileSync(join(import.meta.dirname,'console/public',name),'utf8')]))
 const root=import.meta.dirname
@@ -109,7 +109,7 @@ async function execute(path,b){
 }
 async function setup(b){
  const a=b.op
- if(['updateInfo','updateCheck','updateOff'].includes(a))return update(a,a==='updateCheck'?b.githubToken:'')
+ if(['updateInfo','updateCheck','updateOff'].includes(a))return cloudUpdate(a,a==='updateCheck'?b.githubToken:'')
  if(a==='info'){
   const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
   const ids=new Set()

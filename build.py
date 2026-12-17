@@ -80,6 +80,9 @@ def main():
                 archive.extractall(tmp)
                 subprocess.run([str(Path(tmp) / "runtime/node.exe"), "launcher/bootstrap.mjs", "--install-test"],
                                cwd=tmp, check=True)
+                for name in json.loads((ROOT / "module.json").read_text()):
+                    if name.endswith(".mjs"):
+                        subprocess.run([str(Path(tmp) / "runtime/node.exe"), "--check", name], cwd=tmp, check=True)
                 subprocess.run([str(Path(tmp) / "runtime/node.exe"), str(ROOT / "tests/update.mjs")],
                                cwd=tmp, check=True)
                 subprocess.run([str(Path(tmp) / "runtime/python.exe"), "-B", "-X", "utf8",
