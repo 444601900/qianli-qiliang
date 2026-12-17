@@ -72,9 +72,11 @@ def normalize_material_name(name: str) -> str:
     return " ".join(str(name or "").strip().lower().split())
 
 
-def is_excluded_subject(company: str) -> bool:
+def is_excluded_subject(company: str, exclude_substrs: list[str] | None = None) -> bool:
     comp = str(company or "").strip()
-    return bool(comp and "__RC7_LOCAL_5__" in comp and "__RC7_LOCAL_6__" in comp and "__RC7_LOCAL_7__" in comp)
+    if not comp or not exclude_substrs:
+        return False
+    return any(bool(sub) and str(sub) in comp for sub in exclude_substrs)
 
 
 def fetch_nodj_project_metrics_map(
