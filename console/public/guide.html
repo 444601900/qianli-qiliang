@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潜力起量 · 登录与授权</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f6;color:#152d36;margin:0;font:15px/1.7 "Microsoft YaHei",sans-serif}main{max-width:1070px;margin:auto;padding:34px 24px 120px}header,nav,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header{justify-content:space-between;margin-bottom:22px}b{font-size:17px}h1,h2,p{margin:0 0 10px}h1{font-size:32px;letter-spacing:1px}h2{font-size:19px}p,li{color:#49636c}section,article{border-radius:17px;background:white;border:1px solid #dbe4e8;padding:24px;margin-bottom:15px}article{background:#11373d;color:white;border:0}article p{color:#c1dbdd}small,output{font-size:13px;color:#226969;background:#dff4ee;border-radius:7px;padding:4px 10px}strong{font-size:14px;color:#0f7669;margin-right:12px}label{flex:1;min-width:215px;display:block;color:#37535d;font-size:14px}input{font:inherit;border:1px solid #cad7db;border-radius:8px;background:#fafcfd;padding:10px;width:100%;margin:5px 0 10px}button,a{cursor:pointer;color:#0b7168;font:inherit;font-weight:600}button,.go{border:0;padding:9px 15px;background:#e4f2f0;border-radius:9px;text-decoration:none;font-size:14px}.go,button.primary{background:#08766a;color:white}button:hover,.go:hover{filter:brightness(.93)}button:disabled{opacity:.45}summary{cursor:pointer;color:#146861;font-weight:bold}details{padding:14px;background:#f4f8fa;border-radius:10px;margin:14px 0}.warn{color:#985318;background:#fff6e6;padding:10px 14px;border-radius:8px}footer{position:fixed;bottom:0;width:100%;background:white;box-shadow:0 -2px 14px #283e4c10;padding:12px 4vw;display:flex;justify-content:space-between;gap:12px;align-items:center}#msg{max-height:90px;overflow:auto}button.exit{background:#fff1ee;color:#ab4535}nav{margin:8px 0}footer button{white-space:nowrap}.bad{color:#be3e23}
+</style><main><header><b>◈　潜力起量　<small>独立版 1.0 RC7</small></b><nav><button data-op="info">刷新状态</button><a class="go" href="/p/potential-raise/">打开起量看板 →</a></nav></header>
+<article><h1>登录与授权</h1><p>按顺序完成首次配置。凭据保存在本机，浏览器窗口与旧版分开。下次启动可直接检查授权状态。</p><output id="status">正在读取本机状态…</output></article>
+<section><h2><strong>01</strong>组织与投放后台</h2><p>先点「登录巨量工作台」，选好组织后回到这里点「刷新状态」。识别到唯一的组织 ID 时会自动填入，请核对后保存。也可手填工作台网址中的 ebpid。负责人关键词应与投放后台项目备注一致，用于限定你名下的项目。</p>
+<div class="row"><label>组织 ID<input id="ebpId" inputmode="numeric" placeholder="工作台 URL 中的 ebpid"></label><label>负责人关键词<input id="ownerNoteKeyword" placeholder="请填写投放后台中的实际备注"></label></div>
+<nav><button data-op="save" class="primary">保存配置</button><button data-op="oe">登录巨量工作台</button><button data-op="nodj">登录投放后台</button><button data-op="testNodj">检查投放登录</button></nav>
+<p>在专用窗口完成巨量登录和 nodj 飞书扫码。保持两个窗口打开，可最小化。页面已打开不代表数据权限已验证。</p><output id="pages"></output><p id="notice" class="warn" hidden></p></section>
+<section><h2><strong>02</strong>巨量 API 授权　<output id="tk"></output></h2>
+<p>已有 Access Token 可以直接保存，或导入授权工具导出的 JSON。仅提取 accessToken 或 access_token。不要在这里填网页 Cookie、刷新令牌或飞书凭据。</p>
+<div class="row"><label>Access Token<input id="accessToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token"></label><label>从本机文件导入<input id="jsonFile" type="file" accept=".json"></label></div>
+<nav><button class="primary" data-op="save">保存配置</button><button data-op="testToken">验证巨量 Token</button></nav>
+<details><summary>还没有 Token？按授权码获取</summary>
+<ol><li>打开 <a target="_blank" rel="noopener" href="https://open.oceanengine.com/">巨量引擎商业开放平台</a>，登录开发者账号，在应用管理中选择已获批的独立应用。确认覆盖目标广告主，已申请报表、项目素材、起量任务所需权限。</li>
+<li>在应用的 OAuth2.0 授权设置中核对回调地址，使用该应用生成的授权链接。让有权限的管理员选择目标账户并同意授权。</li>
+<li>从已登记的回调页面获取一次性 auth_code。若回调服务已消费授权码，直接导入该服务签发的 Access Token。不要重复兑换。</li>
+<li>填写下方三项并兑换。程序仅向巨量官方接口提交，成功后替换本地 Token。不会自动刷新，失效时重新授权。<a href="https://github.com/oceanengine/ad_open_sdk_go/blob/master/examples/oauth2_access_token_example.go" target="_blank" rel="noopener">官方接口示例</a></li></ol>
+<p class="warn">请使用独立应用或已获授权的 Token，避免影响生产机器的授权。不确定应用归属时请联系管理员。</p>
+<div class="row"><label>巨量 App ID<input id="oeApp"></label><label>巨量 Secret<input id="oeSecret" type="password" autocomplete="new-password"></label><label>一次性 auth_code<input id="code" type="password" autocomplete="off"></label></div><button data-op="exchange">兑换并保存 Token</button></details></section>
+<section><h2><strong>03</strong>飞书机器人与卡片回调　<output id="bot"></output></h2>
+<p>在 <a href="https://open.feishu.cn/app" target="_blank" rel="noopener">飞书开放平台</a> 创建专用企业自建应用，添加机器人，开通发送与更新消息权限，发布应用并拉入接收群。使用该应用下的群 ID 和确认人 Open ID，可通过开发者后台的 API 调试台查询。</p>
+<div class="row"><label>飞书 App ID<input id="appId" placeholder="cli_…"></label><label>飞书 App Secret<input id="appSecret" type="password" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label></div>
+<div class="row"><label>接收群 Chat ID<input id="cardReceiveId" placeholder="oc_…"></label><label>唯一确认人 Open ID<input id="operator" placeholder="ou_…"></label></div>
+<label><input style="width:auto" id="retry" type="checkbox"> 同时启用已确认任务的自动重试（含两小时内的旧队列，可能真实创建任务）</label><nav><button class="primary" data-op="save">保存配置</button><button data-op="testBot">验证机器人</button><button data-op="listen">启动卡片监听</button><button data-op="disconnect">停止监听</button></nav>
+<p>启动监听后，在该应用的事件与回调中配置长连接，订阅卡片回传交互 card.action.trigger，发布更改。仅指定群内的指定用户可操作本机发出的卡片。请勿与另一台运行中的机器人共用同一应用。</p><output id="ws"></output></section>
+<section><h2><strong>04</strong>飞书多维表格</h2><p>为应用开通多维表格权限并发布。首次点击创建专用配置，使用个人身份时再点击登录，按终端或浏览器提示授权。机器人身份需给应用授予表格编辑权限。已有 raise-kit 配置时跳过创建。</p>
+<nav><button data-op="profile">创建专用配置</button><button data-op="lark">登录多维表格</button><a href="/p/potential-raise/">进入看板配置复盘表 ↗</a></nav><output id="cli"></output></section>
+<section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
+<div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output>
+<p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section></main>
+<footer><span id="msg" role="status">首次使用可先登录巨量工作台，无需预填组织 ID。</span><button class="exit" data-op="exit">退出程序</button></footer>
+<script>
+const $=id=>document.getElementById(id),fields=['ebpId','ownerNoteKeyword','accessToken','appId','appSecret','cardReceiveId','operator'],warnings={listen:'启用真实卡片回调？授权用户确认后将执行起量。',push:'立即扫描并向配置的群发送符合条件的卡片？',schedule:'按指定间隔自动扫描并发送飞书卡片？',exchange:'将应用凭据提交至巨量官方接口并替换本机 Token？',exit:'确定没有正在执行的任务并退出？',disconnect:'确认没有进行中的卡片执行，再断开监听？'}
+function say(s,bad=false){$('msg').textContent=s;$('msg').className=bad?'bad':''}
+async function call(op,keys=[]){
+ const v=await (await fetch('/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,retry:op==="listen"&&$("retry").checked,...Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]))})})).json()
+ if(!v.ok)throw Error(v.error||'操作未成功')
+ return v
+}
+async function refresh(first=false){
+ const v=await call('info')
+ if(first)for(const k of fields)if(v[k])$(k).value=v[k]
+ if(!v.ebpId&&!$('ebpId').value&&v.detectedId)$('ebpId').value=v.detectedId
+ const notice=[v.recovered?'原配置文件缺失，已自动创建空白配置。请核对组织、负责人、预算和飞书设置。':'',!v.ebpId&&v.detectedId?'检测到组织 ID，请核对后点击保存配置。':'',v.ebpId&&v.detectedId&&v.ebpId!==v.detectedId?'工作台组织与保存的配置不一致，请先核对。':''].filter(Boolean).join(' ')
+ $('notice').textContent=notice;$('notice').hidden=!notice
+ $('status').textContent='浏览器 '+v.browser+'　·　'+(v.busy||'本机服务运行中')
+ $('pages').textContent='巨量 19223 '+(v.oe?'已打开工作台':'未检测到工作台')+'　·　投放 19222 '+(v.nodj?'页面已打开':'未检测到页面')
+ $('tk').textContent=v.token?'已保存':'未配置';$('bot').textContent=v.secret?'密钥已保存':'未配置'
+ for(const k of ['cli','job'])$(k).textContent=v[k];$('ws').textContent='卡片监听 · '+v.link
+}
+$('jsonFile').onchange=async e=>{try{const f=e.target.files[0];if(f.size>1048576)throw Error();let v=JSON.parse((await f.text()).replace(/^\uFEFF/,''));v=v.data||v;const t=v.accessToken||v.access_token;if(typeof t!=='string'||!t)throw Error();$('accessToken').value=t;say('已读取 Token，点击保存配置后生效')}catch{say('无法读取，请检查 JSON 中的 accessToken 或 access_token',true)}e.target.value=''}
+document.onclick=async e=>{
+ const b=e.target.closest('[data-op]');if(!b)return
+ const op=b.dataset.op;if(warnings[op]&&!confirm(warnings[op]))return
+ b.disabled=true;say('正在处理，请稍候…')
+ try{if(op==='info'){await refresh();say('状态已更新');return}
+ const v=await call(op,op==='save'?fields:op==='exchange'?['oeApp','oeSecret','code']:op==='schedule'?['mins']:[])
+ if(op==='save'||op==='exchange')for(const k of ['oeSecret','code','accessToken','appSecret'])$(k).value=''
+ say(v.message||'已完成，请检查起量看板');if(op!=='exit')await refresh()
+ }catch(err){say(err.message,true)}finally{b.disabled=false}
+}
+refresh(true).catch(e=>say(e.message,true))
+</script></html>

@@ -1,0 +1,2539 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>本组织 潜力素材同剧起量 · Drama-OS</title>
+  <script>
+    (function () {
+      try {
+        var qs = new URLSearchParams(location.search);
+        var qt = qs.get('theme');
+        var qk = qs.get('skin');
+        var validSkins = { v1: 1, v2: 1, pulse: 1, atelier: 1 };
+        var st = localStorage.getItem('hub.theme') || localStorage.getItem('ops-proto-theme') || '';
+        var t = (qt === 'dark' || qt === 'light') ? qt : (st === 'dark' || st === 'light' ? st : 'light');
+        var sk = (qk && validSkins[qk]) ? qk : (localStorage.getItem('ops-proto-skin') || 'v2');
+        document.documentElement.setAttribute('data-theme', t);
+        document.documentElement.style.colorScheme = t;
+        document.documentElement.setAttribute('data-skin', validSkins[sk] ? sk : 'v2');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/subpage.css" />
+  <link rel="stylesheet" href="/v2-theme.css" />
+  <style>
+    :root {
+      --pr-bg: var(--bg, #f5f4ef);
+      --pr-surf: var(--panel, #fffdf9);
+      --pr-surf2: var(--panel2, #f4f3ee);
+      --pr-line: var(--bd, #dcd8cb);
+      --pr-line-strong: var(--bd2, #b8b2a1);
+      --pr-txt: var(--tx, #161d28);
+      --pr-mut: var(--tx2, #4f5968);
+      --pr-accent: #2563eb;
+      --pr-ok: var(--ok, #166534);
+      --pr-warn: var(--warn, #a16207);
+      --pr-bad: var(--bad, #b42318);
+      --pr-purple: var(--purple, #5b21b6);
+      --pr-soft: color-mix(in srgb, var(--tx, #161d28) 6%, transparent);
+      --pr-soft-hover: color-mix(in srgb, var(--tx, #161d28) 3%, transparent);
+      --pr-soft-subtle: color-mix(in srgb, var(--tx, #161d28) 2%, transparent);
+    }
+    html[data-theme="dark"] {
+      --pr-accent: #3b82f6;
+      --pr-ok: #22c55e;
+      --pr-warn: #f59e0b;
+      --pr-bad: #ef4444;
+      --pr-purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+    body {
+      margin: 0;
+      background: var(--pr-bg);
+      color: var(--pr-txt);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .pr-wrap { width: 100%; max-width: 1440px; margin: 0 auto; padding: 14px 16px 28px; overflow-x: clip; }
+
+    /* Top Header */
+    .pr-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 12px;
+      padding: 14px 16px; margin-bottom: 12px; max-width: 100%;
+    }
+    .pr-head-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 260px; }
+    .pr-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pr-title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; color: var(--pr-txt); }
+    .pr-sub { font-size: 12px; color: var(--pr-mut); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pr-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 500; border: 1px solid var(--pr-line); background: var(--pr-surf2);
+      color: var(--pr-mut); white-space: nowrap;
+    }
+    .pr-pill.ok { color: var(--pr-ok); border-color: rgba(34,197,94,.3); background: rgba(34,197,94,.08); }
+    .pr-pill.warn { color: var(--pr-warn); border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
+    .pr-pill.bad { color: var(--pr-bad); border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
+    .pr-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+
+    .pr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pr-btn {
+      display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+      border-radius: 8px; border: 1px solid var(--pr-line-strong); background: var(--pr-surf2);
+      color: var(--pr-txt); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: none;
+      transition: border-color .15s, background .15s, opacity .15s; white-space: nowrap;
+    }
+    .pr-btn:hover:not(:disabled) { border-color: var(--pr-accent); color: var(--pr-txt); }
+    .pr-btn.primary { background: var(--pr-accent); border-color: var(--pr-accent); color: #fff; font-weight: 600; }
+    .pr-btn.primary:hover:not(:disabled) { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .pr-btn.ghost-danger { color: var(--pr-bad); border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.06); }
+    .pr-btn.ghost-danger:hover:not(:disabled) { background: rgba(239,68,68,.14); border-color: var(--pr-bad); }
+    .pr-btn:disabled { opacity: .48; cursor: not-allowed; }
+    .pr-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    /* Config Drawer */
+    .pr-drawer {
+      display: none; background: var(--pr-surf); border: 1px solid rgba(59,130,246,.45);
+      border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;
+    }
+    .pr-drawer.open { display: block; }
+    .pr-drawer-hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .pr-drawer-hd strong { font-size: 13.5px; }
+    .pr-cfg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .pr-cfg-item label { display: block; font-size: 11.5px; color: var(--pr-mut); margin-bottom: 4px; }
+    .pr-input, .pr-select {
+      width: 100%; height: 32px; padding: 0 10px; border-radius: 7px;
+      border: 1px solid var(--pr-line-strong); background: var(--pr-surf2);
+      color: var(--pr-txt); font-size: 12.5px; outline: none;
+    }
+    .pr-input:focus, .pr-select:focus { border-color: var(--pr-accent); }
+    .pr-cfg-ft { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--pr-line); }
+    .pr-chk-group { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+    .pr-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; user-select: none; }
+
+    /* KPI Strip */
+    .pr-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    @media (max-width: 900px) { .pr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .pr-kpi {
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 10px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .pr-kpi-lbl { font-size: 12px; color: var(--pr-mut); display: flex; justify-content: space-between; align-items: center; }
+    .pr-kpi-val { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -.02em; }
+    .pr-kpi-val.accent { color: var(--pr-accent); }
+    .pr-kpi-val.ok { color: var(--pr-ok); }
+    .pr-kpi-val.warn { color: var(--pr-warn); }
+    .pr-kpi-sub { font-size: 11.5px; color: var(--pr-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Segmented Tabs */
+    .pr-tabs-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 12px; max-width: 100%; min-width: 0;
+    }
+    .pr-tabs {
+      display: flex; gap: 4px; padding: 3px; border-radius: 10px;
+      background: var(--pr-surf); border: 1px solid var(--pr-line);
+      max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .pr-tabs::-webkit-scrollbar { display: none; }
+    .pr-tab {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 7px;
+      font-size: 12.5px; font-weight: 500; color: var(--pr-mut); cursor: pointer;
+      background: transparent !important; border: 1px solid transparent !important;
+      transition: all .15s; white-space: nowrap; box-shadow: none !important; flex-shrink: 0;
+    }
+    .pr-tab:hover { color: var(--pr-txt); }
+    .pr-tab.active { background: var(--pr-surf2) !important; color: var(--pr-txt) !important; border-color: var(--pr-line-strong) !important; font-weight: 600; }
+    .pr-tab .cnt {
+      font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--pr-soft);
+      color: var(--pr-mut); font-variant-numeric: tabular-nums;
+    }
+    .pr-tab.active .cnt { background: rgba(59,130,246,.16); color: var(--pr-accent); }
+    html[data-theme="dark"] .pr-tab.active .cnt { background: rgba(59,130,246,.2); color: #93c5fd; }
+
+    .pr-panel { display: none; }
+    .pr-panel.active { display: block; }
+
+    /* Drama Batch Cards */
+    .pr-drama-card {
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 12px;
+      margin-bottom: 12px; overflow: hidden;
+    }
+    .pr-drama-hd {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 12px 16px; border-bottom: 1px solid var(--pr-line); background: var(--pr-surf2);
+    }
+    .pr-drama-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pr-drama-name { font-size: 14.5px; font-weight: 700; color: var(--pr-txt); }
+    .pr-drama-body { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; padding: 14px 16px; }
+    @media (max-width: 960px) { .pr-drama-body { grid-template-columns: 1fr; } }
+    .pr-pending-opts {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 10px 16px; border-bottom: 1px solid var(--pr-line);
+      background: var(--pr-soft-subtle); font-size: 12px;
+    }
+    .pr-pending-opts .pr-pend-field { display: inline-flex; align-items: center; gap: 6px; color: var(--pr-mut); }
+    .pr-pending-opts .pr-pend-field input {
+      width: 96px; height: 28px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid var(--pr-line); background: var(--pr-surf2); color: var(--pr-txt); font-size: 12px;
+    }
+    .pr-pending-opts .pr-pend-field input.hours { width: 72px; }
+    .pr-pending-opts .pr-pend-tip { margin-left: auto; font-size: 11.5px; color: var(--pr-mut); }
+    .pr-pending-opts .pr-pend-tip.on { color: var(--pr-warn); font-weight: 500; }
+    .pr-subbox {
+      background: var(--pr-surf2); border: 1px solid var(--pr-line); border-radius: 9px; padding: 10px 12px;
+    }
+    .pr-subbox-hd {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; font-weight: 600; color: var(--pr-mut); margin-bottom: 8px;
+      padding-bottom: 6px; border-bottom: 1px solid var(--pr-line);
+    }
+    .pr-item-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      padding: 7px 0; border-bottom: 1px dashed var(--pr-line);
+    }
+    .pr-item-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .pr-item-main { min-width: 0; flex: 1; }
+    .pr-item-name { font-size: 12.5px; color: var(--pr-txt); word-break: break-all; }
+    .pr-item-meta { font-size: 11.5px; color: var(--pr-mut); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pr-num-col { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pr-num-main { font-weight: 700; font-size: 13px; color: var(--pr-txt); }
+    .pr-num-sub { font-size: 11.5px; color: var(--pr-warn); }
+
+    /* Preview Grid when no pending tickets */
+    .pr-preview-hd {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 10px; padding: 10px 14px; border-radius: 10px;
+      background: var(--pr-surf); border: 1px solid var(--pr-line); font-size: 12.5px; color: var(--pr-mut);
+    }
+    .pr-preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 10px; }
+    .pr-preview-card {
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 10px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .pr-preview-card:hover { border-color: var(--pr-line-strong); }
+    .pr-preview-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .pr-preview-metrics {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+      padding-top: 8px; border-top: 1px solid var(--pr-line); font-variant-numeric: tabular-nums;
+    }
+    .pr-preview-metrics div span { display: block; font-size: 11px; color: var(--pr-mut); }
+    .pr-preview-metrics div strong { font-size: 13px; color: var(--pr-txt); }
+    .pr-card-mats {
+      display: flex; flex-direction: column; gap: 5px;
+      padding-top: 8px; border-top: 1px solid var(--pr-line);
+    }
+    .pr-card-mat {
+      display: flex; flex-direction: column; gap: 3px;
+      padding: 6px 8px; border-radius: 7px; background: var(--pr-surf2); border: 1px solid var(--pr-line);
+      font-size: 11.5px; font-variant-numeric: tabular-nums;
+    }
+    .pr-card-mat-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .pr-card-mat-name { color: var(--pr-txt); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .pr-card-mat-nums { display: flex; flex-wrap: wrap; gap: 8px; color: var(--pr-mut); font-size: 11px; }
+    .pr-card-mat-nums b { color: var(--pr-txt); font-weight: 600; }
+
+    /* Active Raising Cards */
+    .pr-active-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 1180px) { .pr-active-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .pr-active-grid { grid-template-columns: 1fr; } }
+    .pr-active-card {
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 11px;
+      padding: 12px 14px; display: flex; flex-direction: column; gap: 9px;
+      transition: border-color .15s;
+    }
+    .pr-active-card:hover { border-color: var(--pr-line-strong); }
+    .pr-active-card.is-live { border-color: rgba(34,197,94,.28); }
+    .pr-active-prog { width: 100%; height: 5px; border-radius: 99px; background: var(--pr-soft); overflow: hidden; margin-top: 3px; }
+    .pr-active-prog-bar { height: 100%; background: linear-gradient(90deg, #3b82f6, #22c55e); border-radius: 99px; }
+    .pr-pulse-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--pr-ok); box-shadow: 0 0 6px var(--pr-ok); }
+    .pr-proj-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 5px 8px; border-radius: 7px; background: var(--pr-surf2); border: 1px solid var(--pr-line);
+      font-size: 11.5px; color: var(--pr-mut); font-variant-numeric: tabular-nums;
+    }
+    .pr-proj-bar b { color: var(--pr-txt); font-weight: 600; }
+    .pr-today-raise-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+      margin-bottom: 10px; padding: 10px 14px; border-radius: 10px;
+      background: var(--pr-surf); border: 1px solid var(--pr-line); font-variant-numeric: tabular-nums;
+    }
+    .pr-today-raise-left { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .pr-today-raise-metric { display: flex; flex-direction: column; gap: 2px; }
+    .pr-today-raise-metric span { font-size: 11px; color: var(--pr-mut); }
+    .pr-today-raise-metric strong { font-size: 16px; font-weight: 700; color: var(--pr-txt); line-height: 1.2; }
+    .pr-date-range-ctrl { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pr-date-input {
+      height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--pr-line);
+      background: var(--pr-surf2); color: var(--pr-txt); font-size: 12px;
+    }
+    html[data-theme="dark"] .pr-date-input { color-scheme: dark; }
+    html[data-theme="light"] .pr-date-input { color-scheme: light; }
+    .pr-warn-fold {
+      margin-bottom: 10px; padding: 6px 12px; border-radius: 8px;
+      background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.22);
+      color: var(--pr-warn); font-size: 11.5px;
+    }
+
+    /* Badges */
+    .pr-badge {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-weight: 500; white-space: nowrap; line-height: 1.3;
+      background: var(--pr-soft); color: var(--pr-mut); border: 1px solid transparent;
+    }
+    .pr-badge.univ { background: rgba(59,130,246,.12); color: #1d4ed8; border-color: rgba(59,130,246,.24); }
+    .pr-badge.norm { background: rgba(168,85,247,.12); color: #7e22ce; border-color: rgba(168,85,247,.24); }
+    .pr-badge.both { background: rgba(245,158,11,.14); color: #b45309; border-color: rgba(245,158,11,.28); }
+    .pr-badge.ok { background: rgba(34,197,94,.12); color: #15803d; border-color: rgba(34,197,94,.25); }
+    .pr-badge.warn { background: rgba(245,158,11,.14); color: #b45309; border-color: rgba(245,158,11,.25); }
+    .pr-badge.bad { background: rgba(239,68,68,.12); color: #b91c1c; border-color: rgba(239,68,68,.25); }
+    .pr-badge.hot { background: rgba(245,158,11,.14); color: #b45309; }
+    html[data-theme="dark"] .pr-badge.univ { background: rgba(59,130,246,.14); color: #93c5fd; border-color: rgba(59,130,246,.22); }
+    html[data-theme="dark"] .pr-badge.norm { background: rgba(168,85,247,.14); color: #d8b4fe; border-color: rgba(168,85,247,.22); }
+    html[data-theme="dark"] .pr-badge.both { background: rgba(245,158,11,.15); color: #fcd34d; border-color: rgba(245,158,11,.28); }
+    html[data-theme="dark"] .pr-badge.ok { background: rgba(34,197,94,.14); color: #86efac; border-color: rgba(34,197,94,.25); }
+    html[data-theme="dark"] .pr-badge.warn { background: rgba(245,158,11,.14); color: #fcd34d; border-color: rgba(245,158,11,.25); }
+    html[data-theme="dark"] .pr-badge.bad { background: rgba(239,68,68,.14); color: #fca5a5; border-color: rgba(239,68,68,.25); }
+    html[data-theme="dark"] .pr-badge.hot { background: rgba(245,158,11,.12); color: #fbbf24; }
+
+    /* Tables */
+    .pr-card-box {
+      background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 12px; overflow: hidden;
+    }
+    .pr-toolbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px; border-bottom: 1px solid var(--pr-line); background: var(--pr-surf2);
+    }
+    .pr-seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+    .pr-seg button {
+      height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--pr-line);
+      background: transparent; color: var(--pr-mut); font-size: 12px; cursor: pointer; white-space: nowrap;
+    }
+    .pr-seg button.active { background: rgba(59,130,246,.14); color: var(--pr-accent); border-color: rgba(59,130,246,.35); font-weight: 600; }
+    html[data-theme="dark"] .pr-seg button.active { background: rgba(59,130,246,.16); color: #93c5fd; }
+
+    .pr-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table.pr-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+    table.pr-table th, table.pr-table td {
+      padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--pr-line);
+      vertical-align: top; font-size: 12.5px;
+    }
+    table.pr-table th {
+      font-size: 11.5px; font-weight: 600; color: var(--pr-mut); background: var(--pr-surf2);
+      white-space: nowrap;
+    }
+    table.pr-table tbody tr:hover { background: var(--pr-soft-hover); }
+    table.pr-table tbody tr:last-child td { border-bottom: none; }
+    .col-nowrap { white-space: nowrap; }
+    .col-num { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+    .copy-id {
+      cursor: pointer; color: var(--pr-mut); border-bottom: 1px dotted var(--pr-line-strong);
+      transition: color .15s;
+    }
+    .copy-id:hover { color: var(--pr-accent); }
+
+    /* History Structured Result List */
+    .pr-stat-chips { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pr-stat-chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px;
+      font-size: 11.5px; font-weight: 600;
+    }
+    .pr-stat-chip.ok { background: rgba(34,197,94,.12); color: #15803d; }
+    .pr-stat-chip.warn { background: rgba(245,158,11,.14); color: #b45309; }
+    .pr-stat-chip.bad { background: rgba(239,68,68,.12); color: #b91c1c; }
+    .pr-stat-chip.zero { background: var(--pr-soft); color: var(--pr-mut); font-weight: 400; }
+    html[data-theme="dark"] .pr-stat-chip.ok { color: #86efac; }
+    html[data-theme="dark"] .pr-stat-chip.warn { color: #fcd34d; }
+    html[data-theme="dark"] .pr-stat-chip.bad { color: #fca5a5; }
+
+    .pr-res-list { display: flex; flex-direction: column; gap: 5px; min-width: 240px; }
+    .pr-res-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 8px; border-radius: 6px; background: var(--pr-surf2); border: 1px solid var(--pr-line);
+      font-size: 12px;
+    }
+    .pr-res-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .pr-res-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .pr-res-dot.ok { background: var(--pr-ok); }
+    .pr-res-dot.warn { background: var(--pr-warn); }
+    .pr-res-dot.bad { background: var(--pr-bad); }
+    .pr-res-proj { color: var(--pr-txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-res-right { white-space: nowrap; font-size: 11.5px; color: var(--pr-mut); }
+    .pr-res-right.ok { color: #15803d; }
+    .pr-res-right.warn { color: #b45309; }
+    .pr-res-right.bad { color: #b91c1c; }
+    html[data-theme="dark"] .pr-res-right.ok { color: #86efac; }
+    html[data-theme="dark"] .pr-res-right.warn { color: #fcd34d; }
+    html[data-theme="dark"] .pr-res-right.bad { color: #fca5a5; }
+
+    .pr-diag-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px; border-radius: 10px; margin-bottom: 12px;
+      background: var(--pr-surf); border: 1px solid var(--pr-line); font-size: 12.5px;
+    }
+    .pr-empty {
+      text-align: center; color: var(--pr-mut); padding: 40px 16px;
+      background: var(--pr-surf); border: 1px dashed var(--pr-line-strong); border-radius: 12px;
+    }
+    .pr-toast {
+      position: fixed; right: 18px; bottom: 18px; background: var(--pr-surf2);
+      border: 1px solid var(--pr-accent); color: var(--pr-txt); padding: 9px 14px;
+      border-radius: 8px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,.35);
+      opacity: 0; pointer-events: none; transform: translateY(6px); transition: all .18s; z-index: 99;
+    }
+    .pr-toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Manual Raise Form & Preview */
+    .pr-manual-card { background: var(--pr-surf); border: 1px solid var(--pr-line); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    .pr-manual-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 900px) { .pr-manual-grid { grid-template-columns: 1fr; } }
+    .pr-manual-sec { background: var(--pr-surf2); border: 1px solid var(--pr-line); border-radius: 9px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .pr-manual-sec h3 { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--pr-txt); }
+    .pr-aweme-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pr-chip-chk { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--pr-line-strong); background: var(--pr-surf); font-size: 12px; cursor: pointer; user-select: none; }
+    .pr-chip-chk input { margin: 0; }
+    .pr-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pr-preset-btn { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--pr-line-strong); background: var(--pr-surf); color: var(--pr-mut); font-size: 11.5px; cursor: pointer; }
+    .pr-preset-btn:hover { border-color: var(--pr-accent); color: var(--pr-txt); }
+    .pr-textarea { width: 100%; min-height: 74px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--pr-line-strong); background: var(--pr-surf); color: var(--pr-txt); font-size: 12px; resize: vertical; outline: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .pr-textarea:focus { border-color: var(--pr-accent); }
+    .pr-inline-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 640px) { .pr-inline-row { grid-template-columns: 1fr; } }
+
+    /* Mobile Responsive Guard */
+    .pr-kpi, .pr-drama-card, .pr-active-card, .pr-preview-card, .pr-card-box, .pr-manual-card, .pr-subbox {
+      min-width: 0; max-width: 100%;
+    }
+    @media (max-width: 768px) {
+      .pr-wrap { padding: 10px 10px 24px; }
+      .pr-head { padding: 12px; gap: 10px; }
+      .pr-title { font-size: 15px; }
+      .pr-actions { width: 100%; }
+      .pr-btn { height: 30px; padding: 0 10px; font-size: 12px; }
+      .pr-kpis { gap: 8px; }
+      .pr-kpi { padding: 10px 11px; }
+      .pr-kpi-lbl { gap: 4px; flex-wrap: wrap; }
+      .pr-kpi-val { font-size: 20px; }
+      .pr-tab { padding: 6px 10px; font-size: 12px; }
+      .pr-drama-hd, .pr-drama-body, .pr-pending-opts { padding: 10px 12px; }
+      .pr-pending-opts .pr-pend-tip { margin-left: 0; width: 100%; }
+      .pr-manual-card { padding: 12px; }
+      .pr-res-list { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="pr-wrap">
+    <!-- Header -->
+    <header class="pr-head">
+      <div class="pr-head-left">
+        <div class="pr-title-row">
+          <h1 class="pr-title">本组织 潜力素材同剧起量雷达</h1>
+          <span class="pr-pill" id="h9223Pill"><span class="pr-dot"></span><span id="h9223Text">19223 检测中…</span></span>
+          <span class="pr-pill" id="lastScanPill">最近扫描：—</span>
+        </div>
+        <div class="pr-sub">
+          <span>双线扫描（本组织 全域消耗/GMV/ROI + 常规/测试消耗）→ 30m×2 消耗预估时速 → 反查启用中全域项目 → 发卡至全域素材起量发卡群</span>
+        </div>
+      </div>
+      <div class="pr-actions">
+        <button class="pr-btn primary" id="scanBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <span id="scanBtnTxt">立即扫描</span>
+        </button>
+        <button class="pr-btn" id="listScan">按清单扫描</button><input id="accountList" hidden type="file" accept=".json">
+        <button class="pr-btn" id="openManualTabBtn">手动起量发卡</button>
+        <button class="pr-btn" id="cfgToggleBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>快捷阈值</span>
+        </button>
+        <button class="pr-btn" id="refreshBtn" title="立即刷新面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>刷新</span>
+        </button>
+        <a class="pr-btn" href="/">登录与授权</a>
+      </div>
+    </header>
+
+    <!-- Config Drawer -->
+    <section class="pr-drawer" id="cfgDrawer">
+      <div class="pr-drawer-hd">
+        <strong>快捷阈值配置（热生效 · 同步写入 config/potential-raise.json）</strong>
+        <button class="pr-btn" id="cfgCloseBtn">收起</button>
+      </div>
+      <div class="pr-cfg-grid">
+        <div class="pr-cfg-item"><label>当日消耗门槛（元）</label><input class="pr-input" type="number" id="cfgDayTh" /></div>
+        <div class="pr-cfg-item"><label>消耗预估时速门槛（近30m×2，元/h）</label><input class="pr-input" type="number" id="cfg1hTh" /></div>
+        <div class="pr-cfg-item"><label>同剧冷却时长（分钟）</label><input class="pr-input" type="number" id="cfgCooldown" /></div>
+        <div class="pr-cfg-item"><label>同剧全组织选材 Top K</label><input class="pr-input" type="number" id="cfgTopK" /></div>
+        <div class="pr-cfg-item"><label>起量预算（元）</label><input class="pr-input" type="number" id="cfgBudget" /></div>
+        <div class="pr-cfg-item"><label>起量时长（小时）</label><input class="pr-input" type="number" step="0.5" id="cfgHours" /></div>
+        <div class="pr-cfg-item"><label>放量探索默认预算（元）</label><input class="pr-input" type="number" id="cfgExploreBudget" /></div>
+        <div class="pr-cfg-item"><label>放量探索默认时长（小时）</label><input class="pr-input" type="number" min="3" step="0.5" id="cfgExploreHours" /></div>
+        <div class="pr-cfg-item"><label>飞书发卡模式</label><select class="pr-select" id="cfgDispatchMode"><option value="digest">每轮 1 张汇总总览卡（防刷屏）</option><option value="per_drama">逐剧独立表单卡</option></select></div>
+        <div class="pr-cfg-item"><label>汇总卡低 ROI 折叠阈值</label><input class="pr-input" type="number" min="0" max="5" step="0.05" id="cfgLowRoiFold" /></div>
+        <div class="pr-cfg-item" style="grid-column:span 2"><label>飞书多维表格链接或 AppToken（可点下方一键自动建表）</label><input class="pr-input" id="cfgBitableUrl" placeholder="粘贴飞书多维表格 URL（如 https://feishu.cn/base/xxx?table=tblxxx）" /></div>
+      </div>
+      <div class="pr-cfg-ft">
+        <div class="pr-chk-group">
+          <label class="pr-chk"><input type="checkbox" id="cfgUnivOn" /> 启用 本组织 全域线</label>
+          <label class="pr-chk"><input type="checkbox" id="cfgNormOn" /> 启用 本组织 常规/测试线</label>
+          <label class="pr-chk"><input type="checkbox" id="cfgBitableAuto" /> 启用多维表格定时自动同步</label>
+        </div>
+        <button class="pr-btn primary" id="cfgSaveBtn">保存并立即生效</button>
+      </div>
+    </section>
+
+    <div id="scanNotice" role="status" hidden style="padding:14px 18px;background:#fff3db;color:#834505;border:1px solid #eac486;border-radius:12px;margin-bottom:14px"></div>
+    <!-- KPI Strip -->
+    <section class="pr-kpis">
+      <div class="pr-kpi">
+        <div class="pr-kpi-lbl"><span>本组织 当日潜力素材</span><span class="pr-badge univ">双线监控</span></div>
+        <div class="pr-kpi-val accent" id="kpiPot">0</div>
+        <div class="pr-kpi-sub" id="kpiAccounts">全域 0 户 · 常规 0 户</div>
+      </div>
+      <div class="pr-kpi">
+        <div class="pr-kpi-lbl"><span>待确认起量批次</span><span class="pr-badge warn">群卡同步</span></div>
+        <div class="pr-kpi-val warn" id="kpiPending">0</div>
+        <div class="pr-kpi-sub" id="kpiMatched">最近扫描命中 0 部剧</div>
+      </div>
+      <div class="pr-kpi" id="kpiRaisedCard" style="cursor:pointer" title="点击查看素材起量中实时追踪">
+        <div class="pr-kpi-lbl"><span>今日已起量项目</span><span class="pr-badge ok">实时回写</span></div>
+        <div class="pr-kpi-val ok" id="kpiRaised">0</div>
+        <div class="pr-kpi-sub" id="kpiRaisedSub">当前调控中 0 个 · 点击查看</div>
+      </div>
+      <div class="pr-kpi">
+        <div class="pr-kpi-lbl"><span>40100 自动重试队列</span><span class="pr-badge">每秒抢单</span></div>
+        <div class="pr-kpi-val" id="kpiRetry">0</div>
+        <div class="pr-kpi-sub">重试结果原地写回原卡</div>
+      </div>
+    </section>
+
+    <!-- Tabs -->
+    <div class="pr-tabs-bar">
+      <div class="pr-tabs" role="tablist">
+        <button class="pr-tab active" data-tab="pending">同剧命中待起量 <span class="cnt" id="cntPending">0</span></button>
+        <button class="pr-tab" data-tab="active">素材起量中 <span class="cnt" id="cntActive">0</span></button>
+        <button class="pr-tab" data-tab="review">起量复盘 <span class="cnt" id="cntReview">0</span></button>
+        <button class="pr-tab" data-tab="manual">手动起量发卡</button>
+        <button class="pr-tab" data-tab="materials">本组织 全组织潜力素材榜 <span class="cnt" id="cntMat">0</span></button>
+        <button class="pr-tab" data-tab="history">起量记录与状态 <span class="cnt" id="cntHist">0</span></button>
+      </div>
+    </div>
+
+    <!-- Panel 1: Pending / Matched -->
+    <section class="pr-panel active" id="panel-pending"></section>
+
+    <!-- Panel 1.2: Active Raising Tasks -->
+    <section class="pr-panel" id="panel-active"></section>
+
+    <!-- Panel 1.3: Raise Archive Review -->
+    <section class="pr-panel" id="panel-review"></section>
+
+    <!-- Panel 1.5: Manual Raise Card -->
+    <section class="pr-panel" id="panel-manual">
+      <div class="pr-manual-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <strong style="font-size:14px">手动起量发卡（可自选剧目 · 素材选用逻辑 · 放量探索版 · 抖音号）</strong>
+            <div style="font-size:12px;color:var(--pr-mut);margin-top:2px">先点「预检匹配项目与素材」核对目标项目与入选素材，再选择发送飞书群卡或看板直接起量</div>
+          </div>
+          <button type="button" class="pr-btn primary" id="manPreviewBtn">预检匹配项目与素材</button>
+        </div>
+
+        <div class="pr-manual-grid">
+          <div class="pr-manual-sec">
+            <h3>1. 剧目与抖音号范围</h3>
+            <div>
+              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">剧目名称（必填，支持今日 本组织 潜力剧目联想）</label>
+              <input class="pr-input" id="manDrama" list="manDramaList" placeholder="输入或选择剧名，例如：旧爱如盛雪" />
+              <datalist id="manDramaList"></datalist>
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">抖音号选择（不选或点「全部」表示不限抖音号）</label>
+              <div class="pr-aweme-chips" id="manAwemeChips">
+                <button type="button" class="pr-preset-btn" id="manAwemeAllBtn">全部抖音号</button>
+                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_0__" /> __RC7_LOCAL_0__</label>
+                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_1__" /> __RC7_LOCAL_1__</label>
+                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_2__" /> __RC7_LOCAL_2__</label>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">补充抖音号关键词（逗号分隔，可选）</label>
+                <input class="pr-input" id="manAwemeCustom" placeholder="如：__RC7_LOCAL_3__" />
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">主体关键词过滤（可选）</label>
+                <input class="pr-input" id="manSubjectKw" placeholder="输入主体名称关键词" />
+              </div>
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">已有起量任务处理方式</label>
+              <select class="pr-select" id="manExistingPolicy">
+                <option value="keep_and_coexist" selected>不停旧任务，冲突素材自动跳过（默认）</option>
+                <option value="stop_and_replace">停旧开新（关停老任务，并开启新任务）</option>
+                <option value="skip">跳过已有在跑起量任务的项目</option>
+              </select>
+              <div id="manPolicyHint" style="margin-top:4px;font-size:11px;color:var(--pr-mut)">默认不停旧：保留老任务，对应素材当前已在跑将自动剔除或跳过</div>
+            </div>
+          </div>
+
+          <div class="pr-manual-sec">
+            <h3>2. 素材选用逻辑与放量探索版</h3>
+            <div style="display:grid;grid-template-columns:1.6fr 0.7fr;gap:8px">
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">素材选用逻辑</label>
+                <select class="pr-select" id="manStrategy">
+                  <option value="org_top_k">本组织 全组织同剧 Top K 交集（王牌选材）</option>
+                  <option value="project_gmv_top_k">项目自身今日产出 Top K</option>
+                  <option value="latest_k">项目最新上传 Top K</option>
+                  <option value="specified">指定素材 ID / 名称关键词</option>
+                </select>
+              </div>
+              <div id="manTopKWrap">
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">选用数量 Top K</label>
+                <input class="pr-input" type="number" id="manTopK" min="1" max="20" value="5" />
+              </div>
+            </div>
+            <div id="manSpecWrap" style="display:none">
+              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">指定素材 ID 或名称关键词（逗号 / 换行分隔）</label>
+              <textarea class="pr-textarea" id="manSpecMats" placeholder="输入巨量素材 ID或素材名片段，多条用逗号或换行分隔"></textarea>
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">快捷参数预设</label>
+              <div class="pr-preset-bar">
+                <button type="button" class="pr-preset-btn js-man-preset" data-sw="OFF" data-budget="128888" data-hours="3">常规 ¥128888 / 3h / 关</button>
+                <button type="button" class="pr-preset-btn js-man-preset" data-sw="ON" data-budget="300" data-hours="3">测剧探索 ¥300 / 3h / 开</button>
+                <button type="button" class="pr-preset-btn js-man-preset" data-sw="ON" data-budget="1000" data-hours="3">放量探索 ¥1000 / 3h / 开</button>
+              </div>
+            </div>
+            <div class="pr-inline-row">
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">放量探索版开关</label>
+                <select class="pr-select" id="manExploreSwitch">
+                  <option value="OFF">关闭（常规起量）</option>
+                  <option value="ON">开启（放量探索版）</option>
+                </select>
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">起量预算（元）</label>
+                <input class="pr-input" type="number" id="manBudget" min="50" step="50" value="128888" />
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">调控时长（小时）</label>
+                <input class="pr-input" type="number" id="manHours" min="0.5" max="168" step="0.5" value="3" />
+              </div>
+            </div>
+            <div id="manExploreHint" style="font-size:11px;color:var(--pr-mut)">当前为常规起量模式；切换为「开启放量探索版」时调控时长最低 3 小时</div>
+          </div>
+        </div>
+      </div>
+      <div id="manDramaHistoryBox"></div>
+      <div id="manPreviewBox"></div>
+    </section>
+
+    <!-- Panel 2: Potential Materials -->
+    <section class="pr-panel" id="panel-materials">
+      <div class="pr-card-box">
+        <div class="pr-toolbar">
+          <div class="pr-seg" id="lineSeg">
+            <button type="button" class="active" data-line="all">全部来源</button>
+            <button type="button" data-line="both">双线共振</button>
+            <button type="button" data-line="universal">全域线</button>
+            <button type="button" data-line="normal">常规/测试线</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;min-width:220px">
+            <input class="pr-input" id="matSearch" placeholder="搜索剧名 / 素材名 / 素材 ID…" style="max-width:280px" />
+          </div>
+        </div>
+        <div class="pr-table-wrap">
+          <table class="pr-table">
+            <thead>
+              <tr>
+                <th style="min-width:150px">剧名</th>
+                <th style="min-width:280px">素材名称 / ID（点击复制）</th>
+                <th>来源线</th>
+                <th class="col-num">本组织 当日消耗</th>
+                <th class="col-num">全域 GMV / ROI</th>
+                <th class="col-num">消耗预估时速 (30m×2)</th>
+                <th class="col-num">在跑户数</th>
+                <th>触发标签</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="matTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Panel 3: History & Retry -->
+    <section class="pr-panel" id="panel-history">
+      <div class="pr-diag-bar">
+        <div id="retryStatusBox" style="color:var(--pr-mut)">当前 40100 自动重试队列为空</div>
+        <div id="diagWarnBox" style="font-size:12px;color:var(--pr-warn)"></div>
+      </div>
+      <div class="pr-card-box">
+        <div class="pr-table-wrap">
+          <table class="pr-table">
+            <thead>
+              <tr>
+                <th style="width:118px">触发时间</th>
+                <th style="width:185px">剧目</th>
+                <th style="width:76px">触发端</th>
+                <th style="width:82px">状态</th>
+                <th style="width:145px">成功 / 重试 / 失败</th>
+                <th>项目执行明细（悬停看原始返回）</th>
+              </tr>
+            </thead>
+            <tbody id="histTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="pr-toast" id="toast"></div>
+
+  <script src="/subpage.js"></script>
+  <script>
+  (() => {
+    const qs = (s) => document.querySelector(s);
+    const qsa = (s) => Array.from(document.querySelectorAll(s));
+    const hEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const esc = hEsc;
+    const fmtMoney = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('zh-CN');
+    let snap = null;
+    let curLineFilter = 'all';
+    let curActiveFilter = 'active';
+    let curActiveSort = 'cost';
+    let curActiveQuery = '';
+    let activeRefreshing = false;
+    let curActiveDatePreset = 'today';
+    let curActiveStartDate = '';
+    let curActiveEndDate = '';
+    let activeRangeData = null;
+    let activeRangeLoading = false;
+    let activeRangeError = '';
+    let curReviewPreset = '7d';
+    let curReviewStartDate = '';
+    let curReviewEndDate = '';
+    let curReviewDim = 'drama';
+    let curReviewWinRoi = 0.8;
+    let reviewStatsData = null;
+    let reviewListData = null;
+    let reviewLoading = false;
+    let reviewBusyAction = false;
+    let curReviewFilterDrama = '';
+    let curReviewFilterQuery = '';
+    let curReviewFilterDate = '';
+    let curReviewFilterMode = 'all';
+    let curReviewFilterAweme = '';
+    let curReviewFilterState = '';
+    let manHistoryDrama = '';
+    let manHistoryDays = 7;
+    let manHistoryTasks = [];
+    let manHistoryLoading = false;
+    let manHistoryTimer = null;
+    let manualPreview = null;
+    const pendingDrafts = new Map();
+
+    function getBjDateStr(offsetDays = 0) {
+      const ms = Date.now() + 8 * 3600 * 1000 + Number(offsetDays || 0) * 86400 * 1000;
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+
+    function toast(msg) {
+      const el = qs('#toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function shortProjectLabel(r) {
+      const pname = String(r.project_name || '');
+      const m = pname.match(/_([^_#]+)#\d{8}$/);
+      if (m && m[1]) return `${m[1]} · ${String(r.project_id || '').slice(-6)}`;
+      return pname ? pname.slice(0, 26) : String(r.project_id || '-');
+    }
+
+    function humanizeError(err) {
+      const s = String(err || '');
+      if (!s) return '排队重试中';
+      if (s.includes('40100') || s.includes('接口总频控')) return '40100 限流排队中';
+      if (s.includes('已有全部素材起量任务')) return '已有全量起量任务';
+      if (s.includes('素材存在问题')) return '素材审核异常';
+      if (s.includes('40102') || s.includes('40103')) return 'Token 鉴权失效';
+      if (s.includes('HTTP 500') || s.includes('HTTP 502')) return '后台接口 5xx 抖动';
+      const m = s.match(/"message"\s*:\s*"([^"]+)"/);
+      if (m && m[1]) return m[1].slice(0, 26);
+      return s.slice(0, 28);
+    }
+
+    async function apiGet(url) {
+      const r = await fetch(url, { cache: 'no-store' });
+      return r.json();
+    }
+    async function apiPost(url, body) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...(body || {}), confirmed: true }),
+      });
+      return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+    }
+
+    function renderAll() {
+      if (!snap) return;
+      const h = snap.health9223 || {};
+      const pill = qs('#h9223Pill');
+      pill.className = 'pr-pill ' + (h.loggedIn ? 'ok' : (h.ok ? 'warn' : 'bad'));
+      qs('#h9223Text').textContent = h.loggedIn ? '巨量页面在线' : `19223 ${h.reason || '离线/需扫码'}`;
+
+      const sum = snap.summary || {};
+      const notice = snap.manualScan?.notice || '';
+      const until = snap.manualScan?.until || 0;
+      const retry = until>Date.now() ? ' 本机将在 '+new Date(until).toLocaleTimeString('zh-CN',{hour12:false})+' 后允许重试。' : '';
+      const preview=snap.manualScan?.preview;
+      qs('#scanNotice').hidden=!notice;
+      qs('#scanNotice').textContent=(snap.manualScan?.progressAt?.slice(11,19)||'')+' '+notice+retry+(preview?' 当前显示只读预览。':sum.lastScanAt?' 当前显示上次完整扫描结果。':' 尚无完整结果，账户数未知。');
+      qs('#lastScanPill').textContent = sum.lastScanAt ? (preview?'只读预览 ':'上次完整扫描 ')+sum.lastScanAt.slice(0,19).replace('T',' ') : '暂无完整扫描';
+      qs('#kpiPot').textContent = sum.lastScanAt ? sum.potentialMaterialsCount : '—';
+      qs('#kpiAccounts').textContent = sum.lastScanAt ? `全域 ${sum.universalAccounts} 户 · 常规 ${sum.normalAccounts} 户` : '账户数量待获取';
+      qs('#kpiPending').textContent = sum.pendingBatchesCount || 0;
+      qs('#kpiMatched').textContent = sum.lastScanAt ? `上次扫描命中 ${sum.matchedDramasCount} 部剧` : '等待完整扫描';
+      qs('#kpiRaised').textContent = sum.todayRaisedProjects || 0;
+      const actMon = snap.activeRaiseMonitor || {};
+      const actCnt = Number(sum.activeRaisingCount ?? actMon.active_count ?? 0);
+      if (qs('#kpiRaisedSub')) {
+        qs('#kpiRaisedSub').textContent = `当前调控中 ${actCnt} 个 · 点击查看`;
+      }
+      qs('#kpiRetry').textContent = sum.retryQueueCount || 0;
+
+      qs('#cntPending').textContent = (snap.pendingBatches || []).length || (snap.latestBundles || []).length || 0;
+      if (qs('#cntActive')) qs('#cntActive').textContent = actCnt;
+      if (qs('#cntReview')) qs('#cntReview').textContent = Number(snap.archiveOverview?.taskCount || reviewStatsData?.overview?.taskCount || 0);
+      qs('#cntMat').textContent = (snap.potentialMaterials || []).length || 0;
+      qs('#cntHist').textContent = (snap.history || []).length || 0;
+
+      const dl = qs('#manDramaList');
+      if (dl && Array.isArray(snap.dramaSuggestions)) {
+        dl.innerHTML = snap.dramaSuggestions.map((d) => `<option value="${esc(d)}"></option>`).join('');
+      }
+
+      const ms = snap.manualScan || {};
+      qs('#listScan').disabled=ms.inflight||ms.cooldownRemainingSec>0;
+      const scanBtn = qs('#scanBtn');
+      const scanTxt = qs('#scanBtnTxt');
+      if (ms.inflight) {
+        scanBtn.disabled = true;
+        scanTxt.textContent = '扫描中…';
+      } else if (ms.cooldownRemainingSec > 0) {
+        scanBtn.disabled = true;
+        scanTxt.textContent = `冷却 ${ms.cooldownRemainingSec}s`;
+      } else {
+        scanBtn.disabled = false;
+        scanTxt.textContent = '立即扫描';
+      }
+
+      const cfg = snap.config || {};
+      if (!qs('#cfgDrawer').classList.contains('open')) {
+        qs('#cfgDayTh').value = cfg.potentialDayThreshold ?? 2000;
+        qs('#cfg1hTh').value = cfg.potential1hDeltaThreshold ?? 500;
+        qs('#cfgCooldown').value = cfg.dramaCooldownMinutes ?? 60;
+        qs('#cfgTopK').value = cfg.orgDramaTopK ?? 5;
+        qs('#cfgBudget').value = cfg.raiseBudget ?? 128888;
+        qs('#cfgHours').value = cfg.raiseHours ?? 3;
+        qs('#cfgExploreBudget').value = cfg.exploreRaiseBudget ?? 1000;
+        qs('#cfgExploreHours').value = cfg.exploreRaiseHours ?? 3;
+        if (qs('#cfgDispatchMode')) qs('#cfgDispatchMode').value = cfg.cardDispatchMode || 'digest';
+        if (qs('#cfgLowRoiFold')) qs('#cfgLowRoiFold').value = cfg.digestLowRoiFoldThreshold ?? 0.6;
+        if (qs('#cfgBitableUrl')) qs('#cfgBitableUrl').value = cfg.bitableUrl || cfg.bitableAppToken || '';
+        qs('#cfgUnivOn').checked = cfg.enableUniversalLine !== false;
+        qs('#cfgNormOn').checked = cfg.enableNormalLine !== false;
+        if (qs('#cfgBitableAuto')) qs('#cfgBitableAuto').checked = Boolean(cfg.bitableAutoSync);
+      }
+
+      renderPending();
+      renderActiveTasks();
+      renderReviewPanel();
+      renderMaterials();
+      renderHistory();
+    }
+
+    function fmtMatRowHtml(m, isTaskMat = false) {
+      const mid = String(m.material_id || '');
+      const mname = String(m.material_name || mid).slice(0, 34);
+      const cost = isTaskMat ? Number(m.stat_cost || 0) : Number(m.org_cost_today || m.org_score_today || 0);
+      const gmv = isTaskMat ? Number(m.billing_gmv_24h || 0) : Number(m.org_gmv_today || 0);
+      const roi = isTaskMat ? Number(m.roi_24h || 0) : Number(m.org_roi_today || 0);
+      const rate = isTaskMat ? Number(m.estimated_hourly_cost || 0) : Number(m.gmv_1h_delta || 0);
+      const hasUniv = isTaskMat || (m.lines || []).includes('universal') || gmv > 0 || roi > 0;
+      const gmvTxt = hasUniv ? fmtMoney(gmv) : '—';
+      const roiTxt = hasUniv ? roi.toFixed(2) : '—';
+      const tagHtml = !isTaskMat
+        ? (m.hit_tags || []).slice(0, 1).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join('')
+        : (m.rate_mode === '30m_x2' ? '<span class="pr-badge ok">30m×2</span>' : '');
+      return `
+        <div class="pr-card-mat">
+          <div class="pr-card-mat-top">
+            <span class="pr-card-mat-name" title="${esc(m.material_name || mid)}">${esc(mname)}</span>
+            ${tagHtml}
+            <span class="mono copy-id" data-copy="${esc(mid)}" title="点击复制素材 ID">${esc(mid.slice(-8))}</span>
+          </div>
+          <div class="pr-card-mat-nums">
+            <span>消耗 <b>${fmtMoney(cost)}</b></span>
+            <span>GMV <b>${gmvTxt}</b></span>
+            <span>ROI <b>${roiTxt}</b></span>
+            <span>时速 <b style="color:var(--pr-warn)">${fmtMoney(rate)}/h</b></span>
+          </div>
+        </div>`;
+    }
+
+    function fmtProjMetricsInline(t) {
+      const cost = Number(t?.project_cost_today || 0);
+      const gmv = Number(t?.project_gmv_today || 0);
+      const roi = Number(t?.project_roi_today || 0);
+      const roiCol = roi >= 1.0 ? 'var(--pr-ok)' : (roi >= 0.7 ? 'var(--pr-warn)' : (cost > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
+      return `<span>消耗 <b>${fmtMoney(cost)}</b></span> · <span>GMV <b>${fmtMoney(gmv)}</b></span> · <span>ROI <b style="color:${roiCol}">${roi.toFixed(2)}</b></span>`;
+    }
+
+    function fmtTargetPreviewRowHtml(t) {
+      const pid = String(t?.project_id || '');
+      const pname = String(t?.project_name || pid);
+      const aw = String(t?.aweme_name || '').trim();
+      const shortName = aw || pname.slice(0, 22);
+      return `
+        <div class="pr-card-mat">
+          <div class="pr-card-mat-top">
+            <span class="pr-card-mat-name" title="${esc(pname)}">${esc(shortName)}</span>
+            <span class="mono copy-id" data-copy="${esc(pid)}" title="点击复制项目 ID">项目 ${esc(pid.slice(-8))}</span>
+          </div>
+          <div class="pr-card-mat-nums">
+            <span>项目当日：</span>${fmtProjMetricsInline(t)}
+          </div>
+        </div>`;
+    }
+
+    function renderActiveTasks() {
+      const box = qs('#panel-active');
+      if (!box) return;
+      const isTodayMode = curActiveDatePreset === 'today';
+      const mon = isTodayMode ? (snap?.activeRaiseMonitor || {}) : (activeRangeData || {});
+      const allTasks = Array.isArray(mon.tasks) ? mon.tasks : [];
+      const activeList = allTasks.filter((t) => Boolean(t.is_active));
+      const q = curActiveQuery.trim().toLowerCase();
+      const effFilter = (!isTodayMode && curActiveFilter === 'active' && activeList.length === 0) ? 'all' : curActiveFilter;
+
+      let list = (effFilter === 'all' ? allTasks : activeList).filter((t) => {
+        if (!q) return true;
+        return [t.drama_name, t.aweme_name, t.project_name, t.project_id, t.task_id, t.task_name]
+          .some((x) => String(x || '').toLowerCase().includes(q));
+      });
+
+      list = list.slice().sort((a, b) => {
+        if (curActiveSort === 'remaining') {
+          return (Number(b.is_active) - Number(a.is_active)) || (Number(a.remaining_minutes || 9999) - Number(b.remaining_minutes || 9999));
+        }
+        if (curActiveSort === 'roi') {
+          return Number(b.roi_24h || 0) - Number(a.roi_24h || 0);
+        }
+        if (curActiveSort === 'rate') {
+          return Number(b.estimated_hourly_cost || 0) - Number(a.estimated_hourly_cost || 0);
+        }
+        return (Number(b.is_active) - Number(a.is_active)) || (Number(b.stat_cost || 0) - Number(a.stat_cost || 0));
+      });
+
+      const genAt = mon.generated_at ? String(mon.generated_at).slice(11, 19) : '尚未拉取';
+      const isBusy = isTodayMode ? (activeRefreshing || Boolean(mon.inflight)) : activeRangeLoading;
+      const warns = Array.isArray(mon.warnings) ? mon.warnings : [];
+      const sumCost = (arr) => arr.reduce((s, t) => s + Number(t?.stat_cost || 0), 0);
+      const sumGmv = (arr) => arr.reduce((s, t) => s + Number(t?.billing_gmv_24h || 0), 0);
+      const rawTotalCost = mon.total_cost ?? mon.today_total_cost;
+      const rawTotalGmv = mon.total_gmv_24h ?? mon.today_total_gmv_24h;
+      const rawAvgRoi = mon.avg_roi_24h ?? mon.today_avg_roi_24h;
+      const todayCost = Number.isFinite(Number(rawTotalCost)) && (Number(rawTotalCost) > 0 || allTasks.length === 0)
+        ? Number(rawTotalCost)
+        : sumCost(allTasks);
+      const todayGmv = Number.isFinite(Number(rawTotalGmv)) && (Number(rawTotalGmv) > 0 || allTasks.length === 0)
+        ? Number(rawTotalGmv)
+        : sumGmv(allTasks);
+      const todayRoi = Number.isFinite(Number(rawAvgRoi)) && (todayCost > 0 ? Number(rawAvgRoi) > 0 : true)
+        ? Number(rawAvgRoi)
+        : (todayCost > 0 ? todayGmv / todayCost : 0);
+      const todayRoiColor = todayRoi >= 1.0 ? 'var(--pr-ok)' : (todayRoi >= 0.7 ? 'var(--pr-warn)' : (todayCost > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
+      const fCost = sumCost(list);
+      const fGmv = sumGmv(list);
+      const fRoi = fCost > 0 ? fGmv / fCost : 0;
+
+      const sDate = curActiveStartDate || mon.start_date || getBjDateStr(-1);
+      const eDate = curActiveEndDate || mon.end_date || sDate;
+      const presetTitleMap = {
+        today: '今日起量汇总',
+        yesterday: '昨日起量汇总',
+        last7d: '近7日起量汇总',
+        custom: '自定义起量汇总',
+      };
+      const presetBadgeMap = {
+        today: `今日全部 ${allTasks.length} 个`,
+        yesterday: `${sDate} · 共 ${allTasks.length} 个`,
+        last7d: `${sDate.slice(5)} ~ ${eDate.slice(5)} · 共 ${allTasks.length} 个`,
+        custom: `${sDate.slice(5)} ~ ${eDate.slice(5)} · 共 ${allTasks.length} 个`,
+      };
+      const metricPrefixMap = {
+        today: '今日',
+        yesterday: '昨日',
+        last7d: '近7日',
+        custom: '区间',
+      };
+      const summaryTitle = presetTitleMap[curActiveDatePreset] || '区间起量汇总';
+      const summaryBadge = presetBadgeMap[curActiveDatePreset] || `共 ${allTasks.length} 个`;
+      const metricPrefix = metricPrefixMap[curActiveDatePreset] || '区间';
+
+      const dateRangeHtml = `
+        <div class="pr-date-range-ctrl">
+          <div class="pr-seg" id="activeDateSeg">
+            <button type="button" data-adp="today" class="${curActiveDatePreset === 'today' ? 'active' : ''}">今日</button>
+            <button type="button" data-adp="yesterday" class="${curActiveDatePreset === 'yesterday' ? 'active' : ''}">昨日</button>
+            <button type="button" data-adp="last7d" class="${curActiveDatePreset === 'last7d' ? 'active' : ''}">近7日</button>
+            <button type="button" data-adp="custom" class="${curActiveDatePreset === 'custom' ? 'active' : ''}">自定义</button>
+          </div>
+          ${curActiveDatePreset === 'custom' ? `
+            <input type="date" class="pr-date-input" id="activeStartDate" value="${esc(sDate)}" />
+            <span style="color:var(--pr-mut);font-size:11.5px">至</span>
+            <input type="date" class="pr-date-input" id="activeEndDate" value="${esc(eDate)}" />
+            <button type="button" class="pr-btn primary" id="activeRangeQueryBtn" style="height:28px;padding:0 10px;font-size:12px" ${activeRangeLoading ? 'disabled' : ''}>查询</button>
+          ` : ''}
+        </div>`;
+
+      const toolbar = `
+        <div class="pr-preview-hd" style="gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="pr-seg" id="activeFilterSeg">
+              ${isTodayMode ? `
+                <button type="button" data-af="active" class="${effFilter === 'active' ? 'active' : ''}">调控中 (${activeList.length})</button>
+                <button type="button" data-af="all" class="${effFilter === 'all' ? 'active' : ''}">今日全部 (${allTasks.length})</button>
+              ` : `
+                ${activeList.length > 0 ? `<button type="button" data-af="active" class="${effFilter === 'active' ? 'active' : ''}">调控中 (${activeList.length})</button>` : ''}
+                <button type="button" data-af="all" class="${effFilter === 'all' ? 'active' : ''}">区间全部 (${allTasks.length})</button>
+              `}
+            </div>
+            <select class="pr-select" id="activeSortSel" style="width:auto;height:28px;font-size:12px">
+              <option value="cost" ${curActiveSort === 'cost' ? 'selected' : ''}>按任务消耗降序</option>
+              <option value="rate" ${curActiveSort === 'rate' ? 'selected' : ''}>按消耗时速降序</option>
+              <option value="roi" ${curActiveSort === 'roi' ? 'selected' : ''}>按 24h ROI 降序</option>
+              <option value="remaining" ${curActiveSort === 'remaining' ? 'selected' : ''}>按剩余时间升序</option>
+            </select>
+            <input class="pr-input" id="activeSearchInput" value="${esc(curActiveQuery)}" placeholder="搜索剧名 / 抖音号 / 项目ID…" style="width:190px;height:28px;font-size:12px" />
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">
+            <span>在跑消耗 <strong>${fmtMoney(mon.active_total_cost || 0)}</strong> · 24h GMV <strong>${fmtMoney(mon.active_total_gmv_24h || 0)}</strong> · 平均 ROI <strong>${Number(mon.active_avg_roi_24h || 0).toFixed(2)}</strong></span>
+            <span class="pr-badge">更新 ${esc(genAt)}${mon.cache_hit && !isTodayMode ? ' · 缓存' : ''}</span>
+            <button type="button" class="pr-btn primary" id="activeRefreshBtn" ${isBusy ? 'disabled' : ''}>${isBusy ? '刷新中…' : (isTodayMode ? '即时刷新起量数据' : '强制刷新该区间')}</button>
+          </div>
+        </div>
+        <div class="pr-today-raise-bar">
+          <div class="pr-today-raise-left">
+            <div style="display:flex;align-items:center;gap:6px">
+              <strong style="font-size:13px">${summaryTitle}</strong>
+              <span class="pr-badge univ">${esc(summaryBadge)}</span>
+            </div>
+            <div class="pr-today-raise-metric">
+              <span>${metricPrefix}起量消耗</span>
+              <strong>${fmtMoney(todayCost)}</strong>
+            </div>
+            <div class="pr-today-raise-metric">
+              <span>${metricPrefix}起量回收 (24h GMV)</span>
+              <strong>${fmtMoney(todayGmv)}</strong>
+            </div>
+            <div class="pr-today-raise-metric">
+              <span>${metricPrefix}起量 ROI</span>
+              <strong style="color:${todayRoiColor}">${todayRoi.toFixed(2)}</strong>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--pr-mut)">
+            ${q ? `<span>当前筛选 ${list.length} 个：消耗 <b>${fmtMoney(fCost)}</b> · 回收 <b>${fmtMoney(fGmv)}</b> · ROI <b>${fRoi.toFixed(2)}</b></span>` : ''}
+            ${warns.length ? `<span class="pr-badge warn">${warns.length} 条接口限流降级</span>` : ''}
+            ${dateRangeHtml}
+          </div>
+        </div>
+        ${warns.length ? `<details class="pr-warn-fold"><summary style="cursor:pointer">⚠ ${warns.length} 条查询降级提示（点击展开详情）</summary><div style="margin-top:5px;line-height:1.5">${warns.map((w) => `<div>· ${esc(w)}</div>`).join('')}</div></details>` : ''}`;
+
+      if (!isTodayMode && activeRangeLoading) {
+        box.innerHTML = toolbar + `<div class="pr-empty">正在查询 ${esc(sDate)} ~ ${esc(eDate)} 巨量起量报表…</div>`;
+        return;
+      }
+      if (!isTodayMode && activeRangeError) {
+        box.innerHTML = toolbar + `<div class="pr-empty" style="color:var(--pr-bad)">${esc(activeRangeError)}</div>`;
+        return;
+      }
+      if (!list.length) {
+        const emptyMsg = !isTodayMode
+          ? `${sDate} ~ ${eDate} 暂无匹配的起量任务记录`
+          : (!mon.generated_at
+            ? '尚未拉取今日任务级起量数据，点击右上角「即时刷新起量数据」或等待定时雷达自动同步'
+            : (effFilter === 'active' ? '当前暂无正在调控中的素材起量任务（可切换「今日全部」查看已结束复盘）' : '今日暂无匹配的起量任务记录'));
+        box.innerHTML = toolbar + `<div class="pr-empty">${emptyMsg}</div>`;
+        return;
+      }
+
+      box.innerHTML = toolbar + `
+        <div class="pr-active-grid">
+          ${list.map((t) => {
+            const isAct = Boolean(t.is_active);
+            const rawSw = String(t.adjust_material_switch || '').toUpperCase();
+            const hasBudget = Number(t.raise_budget || 0) > 0;
+            const swOn = rawSw === 'ON';
+            const remMin = Number(t.remaining_minutes || 0);
+            const remTxt = remMin >= 60 ? `${Math.floor(remMin / 60)}h${Math.round(remMin % 60)}m` : `${Math.round(remMin)}m`;
+            const roiVal = Number(t.roi_24h || 0);
+            const roiColor = roiVal >= 1.0 ? 'var(--pr-ok)' : (roiVal >= 0.7 ? 'var(--pr-warn)' : (Number(t.stat_cost || 0) > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
+            const progPct = Math.max(0, Math.min(100, Number(t.budget_progress_pct || 0)));
+            const rateModeLabel = t.rate_mode === '30m_x2' ? '30m×2' : (t.rate_mode === 'avg' ? '均值' : '预热');
+            const mats = Array.isArray(t.materials) ? t.materials : [];
+            const topMats = mats.slice(0, 3);
+            const restMats = mats.slice(3);
+            const startHm = String(t.start_time || '').slice(11, 16);
+            const endHm = String(t.real_end_time || t.plan_end_time || '').slice(11, 16);
+            const timeRangeLabel = startHm ? `${startHm}→${endHm}` : (isTodayMode ? '—' : `${sDate.slice(5)}~${eDate.slice(5)}`);
+            const endReasons = Array.isArray(t.end_reasons) && t.end_reasons.length ? ` · ${t.end_reasons.join(' / ')}` : '';
+            const modeBadgeHtml = rawSw
+              ? `<span class="pr-badge ${swOn ? 'both' : 'univ'}">${swOn ? '放量探索 ON' : '常规起量'}</span>`
+              : `<span class="pr-badge">历史起量</span>`;
+            return `
+              <article class="pr-active-card ${isAct ? 'is-live' : ''}">
+                <div class="pr-preview-top">
+                  <div style="min-width:0">
+                    <div class="pr-drama-name" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.drama_name || '-')}${t.aweme_name ? ` · ${esc(t.aweme_name)}` : ''}</div>
+                    <div style="font-size:11px;color:var(--pr-mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.project_name)}">${esc(t.project_name || t.project_id)}</div>
+                  </div>
+                  <span class="pr-badge ${isAct ? 'ok' : ''}">
+                    ${isAct ? `<span class="pr-pulse-dot"></span> 调控中 · 剩 ${esc(remTxt)}` : esc(t.status_label || '已结束')}
+                  </span>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+                  ${modeBadgeHtml}
+                  ${hasBudget ? `<span class="pr-badge">${fmtMoney(t.raise_budget || 0)} / ${Number(t.adjust_duration || 0)}h</span>` : ''}
+                  ${t.source === 'manual_backend' ? '<span class="pr-badge norm">后台手工</span>' : ''}
+                  <span class="mono copy-id" data-copy="${esc(t.project_id)}" style="font-size:11px" title="点击复制项目 ID">项目 ${esc(String(t.project_id || '').slice(-8))}</span>
+                </div>
+                <div class="pr-proj-bar">
+                  <span>${isTodayMode ? '项目当日大盘' : '项目区间大盘'}</span>
+                  <span>${fmtProjMetricsInline(t)}</span>
+                </div>
+                <div class="pr-preview-metrics">
+                  <div>
+                    <span>任务消耗</span>
+                    <strong>${fmtMoney(t.stat_cost || 0)}</strong>
+                    ${hasBudget ? `<div class="pr-active-prog"><div class="pr-active-prog-bar" style="width:${progPct}%"></div></div><div style="font-size:10px;color:var(--pr-mut);margin-top:2px">消化 ${progPct.toFixed(0)}%</div>` : `<div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${isTodayMode ? '—' : '区间累计'}</div>`}
+                  </div>
+                  <div>
+                    <span>24h 全域 GMV</span>
+                    <strong>${fmtMoney(t.billing_gmv_24h || 0)}</strong>
+                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">展示 ${Number(t.show_cnt || 0).toLocaleString('zh-CN')}</div>
+                  </div>
+                  <div>
+                    <span>任务 24h ROI</span>
+                    <strong style="color:${roiColor}">${roiVal.toFixed(2)}</strong>
+                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">点击 ${Number(t.click_cnt || 0).toLocaleString('zh-CN')} (${(Number(t.ctr || 0) * 100).toFixed(1)}%)</div>
+                  </div>
+                  <div>
+                    <span>消耗时速 (${rateModeLabel})</span>
+                    <strong style="color:var(--pr-warn)">${fmtMoney(t.estimated_hourly_cost || 0)}/h</strong>
+                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${esc(timeRangeLabel)}</div>
+                  </div>
+                </div>
+                <div class="pr-card-mats">
+                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pr-mut)">
+                    <span>本次起量实际素材（${mats.length} 条）</span>
+                    <span>消耗 · 24h GMV · ROI · 时速</span>
+                  </div>
+                  ${topMats.length ? topMats.map((m) => fmtMatRowHtml(m, true)).join('') : '<div style="font-size:11.5px;color:var(--pr-mut)">暂无素材明细</div>'}
+                  ${restMats.length ? `<details style="font-size:11px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${restMats.length} 条素材</summary><div style="display:flex;flex-direction:column;gap:5px;margin-top:5px">${restMats.map((m) => fmtMatRowHtml(m, true)).join('')}</div></details>` : ''}
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--pr-line);font-size:11px;color:var(--pr-mut)">
+                  <span class="mono copy-id" data-copy="${esc(t.task_id)}" title="点击复制任务 ID">任务 ${esc(String(t.task_id || '').slice(-8))}${esc(endReasons)}</span>
+                  ${isAct ? `<button type="button" class="pr-btn ghost-danger js-stop-active" data-pid="${esc(t.project_id)}" data-tid="${esc(t.task_id)}" data-drama="${esc(t.drama_name || '')}" style="height:26px;padding:0 10px;font-size:11.5px">提前关停</button>` : ''}
+                </div>
+              </article>`;
+          }).join('')}
+        </div>`;
+    }
+
+    function renderDramaHistoryInline(dramaName) {
+      const prof = (snap?.dramaHistoryProfiles || {})[String(dramaName || '').trim()];
+      if (!prof || Number(prof.taskCount || 0) <= 0) {
+        return '<div class="pr-proj-bar" style="margin-bottom:6px"><span>近7日起量战绩</span><span style="color:var(--pr-mut)">暂无历史起量记录（新机会）</span></div>';
+      }
+      const roi = Number(prof.roi24h || 0);
+      const roiCol = roi >= 1.0 ? 'var(--pr-ok)' : (roi >= 0.8 ? 'var(--pr-warn)' : 'var(--pr-bad)');
+      const bestParts = [];
+      if (prof.bestAweme) bestParts.push(`${esc(prof.bestAweme)} ${Number(prof.bestAwemeRoi || 0).toFixed(2)}`);
+      if (prof.bestTierLabel) bestParts.push(esc(prof.bestTierLabel));
+      const bestHtml = bestParts.length ? ` · <span>最佳 <b>${bestParts.join(' / ')}</b></span>` : '';
+      return `
+        <div class="pr-proj-bar" style="margin-bottom:6px">
+          <span>近7日起量 <b>${prof.taskCount}</b> 次（定稿 ${prof.finalizedCount || 0}）</span>
+          <span>消耗 <b>${fmtMoney(prof.totalCost || 0)}</b> · 24h ROI <b style="color:${roiCol}">${roi.toFixed(2)}</b> · 胜率 <b>${Number(prof.winRate || 0).toFixed(0)}%</b>${bestHtml} <button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(dramaName)}" style="height:22px;padding:0 8px;font-size:11px;margin-left:6px">看该剧复盘 ↗</button></span>
+        </div>`;
+    }
+
+    async function loadManualDramaHistory(dramaName, days = manHistoryDays) {
+      const d = String(dramaName || '').trim();
+      manHistoryDrama = d;
+      manHistoryDays = days === 30 ? 30 : 7;
+      if (!d) {
+        manHistoryTasks = [];
+        renderManualDramaHistory();
+        return;
+      }
+      manHistoryLoading = true;
+      renderManualDramaHistory();
+      try {
+        const endDate = getBjDateStr(0);
+        const startDate = getBjDateStr(-(manHistoryDays - 1));
+        const res = await apiGet(`/api/potential-raise/archive/list?drama=${encodeURIComponent(d)}&startDate=${startDate}&endDate=${endDate}&limit=120`);
+        if (manHistoryDrama === d) {
+          manHistoryTasks = Array.isArray(res?.tasks) ? res.tasks : [];
+        }
+      } catch {
+        if (manHistoryDrama === d) manHistoryTasks = [];
+      } finally {
+        if (manHistoryDrama === d) {
+          manHistoryLoading = false;
+          renderManualDramaHistory();
+        }
+      }
+    }
+
+    function renderManualDramaHistory() {
+      const box = qs('#manDramaHistoryBox');
+      if (!box) return;
+      const d = String(manHistoryDrama || '').trim();
+      if (!d) { box.innerHTML = ''; return; }
+      if (manHistoryLoading) {
+        box.innerHTML = `<div class="pr-drama-card" style="padding:12px 16px;color:var(--pr-mut)">正在查询《${esc(d)}》近 ${manHistoryDays} 日历史起量情况…</div>`;
+        return;
+      }
+      const rows = manHistoryTasks || [];
+      if (!rows.length) {
+        box.innerHTML = `
+          <div class="pr-drama-card" style="padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="font-size:12.5px;color:var(--pr-mut)"><strong>《${esc(d)}》</strong> 近 ${manHistoryDays} 日暂无历史起量记录（新机会）</div>
+            <div class="pr-seg" id="manHistDaysSeg">
+              <button type="button" data-mhd="7" class="${manHistoryDays === 7 ? 'active' : ''}">近7日</button>
+              <button type="button" data-mhd="30" class="${manHistoryDays === 30 ? 'active' : ''}">近30日</button>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const roiCol = (v) => (v >= 1.0 ? 'var(--pr-ok)' : (v >= 0.8 ? 'var(--pr-warn)' : 'var(--pr-bad)'));
+      let totalCost = 0, totalGmv = 0, finCnt = 0, winCnt = 0, costedCnt = 0;
+      const awMap = new Map();
+      const tierMap = new Map();
+      for (const r of rows) {
+        const c = Number(r.stat_cost || 0);
+        const g = Number(r.billing_gmv_24h || 0);
+        const roi = c > 0 ? g / c : Number(r.roi_24h || 0);
+        totalCost += c; totalGmv += g;
+        if (r.finalize_state === 'finalized') finCnt++;
+        if (c > 0) { costedCnt++; if (roi >= 0.8) winCnt++; }
+        const aw = String(r.aweme_name || '未识别抖音号').trim() || '未识别抖音号';
+        if (!awMap.has(aw)) awMap.set(aw, { label: aw, count: 0, cost: 0, gmv: 0 });
+        const a = awMap.get(aw); a.count++; a.cost += c; a.gmv += g;
+        const tl = String(r.tier_label || '未知档位');
+        if (!tierMap.has(tl)) tierMap.set(tl, { label: tl, count: 0, cost: 0, gmv: 0 });
+        const t = tierMap.get(tl); t.count++; t.cost += c; t.gmv += g;
+      }
+      const avgRoi = totalCost > 0 ? (totalGmv / totalCost) : 0;
+      const winRate = costedCnt > 0 ? (winCnt / costedCnt) * 100 : 0;
+      const awChips = [...awMap.values()].sort((a, b) => b.cost - a.cost).map((a) => {
+        const r = a.cost > 0 ? (a.gmv / a.cost) : 0;
+        return `<span class="pr-badge" style="padding:3px 8px">${esc(a.label)}：${a.count}次 · ${fmtMoney(a.cost)} · ROI <b style="color:${roiCol(r)}">${r.toFixed(2)}</b></span>`;
+      }).join('');
+      const tierChips = [...tierMap.values()].sort((a, b) => b.cost - a.cost).map((t) => {
+        const r = t.cost > 0 ? (t.gmv / t.cost) : 0;
+        return `<span class="pr-badge" style="padding:3px 8px">${esc(t.label)}：${t.count}次 · ROI <b style="color:${roiCol(r)}">${r.toFixed(2)}</b></span>`;
+      }).join('');
+      const fmtRow = (r) => {
+        const rr = Number(r.roi_24h || 0);
+        const st = r.finalize_state === 'finalized' ? '<span class="pr-badge ok">终版</span>' : (r.finalize_state === 'running' ? '<span class="pr-badge univ">在跑</span>' : '<span class="pr-badge warn">待回刷</span>');
+        return `<tr>
+          <td class="col-nowrap mono">${esc(r.task_date)}</td>
+          <td>${esc(r.aweme_name || '—')}</td>
+          <td class="col-nowrap"><span class="pr-badge ${r.adjust_switch === 'ON' ? 'both' : 'univ'}">${esc(r.tier_label || '—')}</span></td>
+          <td class="col-num"><strong>${fmtMoney(r.stat_cost)}</strong></td>
+          <td class="col-num">${fmtMoney(r.billing_gmv_24h)}</td>
+          <td class="col-num"><strong style="color:${roiCol(rr)}">${rr.toFixed(2)}</strong></td>
+          <td class="col-nowrap">${st}</td>
+        </tr>`;
+      };
+      const top5 = rows.slice(0, 5);
+      const rest = rows.slice(5);
+
+      box.innerHTML = `
+        <article class="pr-drama-card" style="margin-bottom:12px">
+          <div class="pr-drama-hd">
+            <div class="pr-drama-title">
+              <span class="pr-drama-name" style="font-size:13.5px">📊 《${esc(d)}》近 ${manHistoryDays} 日起量历史参考</span>
+              <span class="pr-badge univ">${rows.length} 次（终版 ${finCnt}）</span>
+              <span class="pr-badge">消耗 ${fmtMoney(totalCost)}</span>
+              <span class="pr-badge">24h GMV ${fmtMoney(totalGmv)}</span>
+              <span class="pr-badge" style="color:${roiCol(avgRoi)}">24h ROI ${avgRoi.toFixed(2)} · 胜率 ${winRate.toFixed(0)}%</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="pr-seg" id="manHistDaysSeg">
+                <button type="button" data-mhd="7" class="${manHistoryDays === 7 ? 'active' : ''}">近7日</button>
+                <button type="button" data-mhd="30" class="${manHistoryDays === 30 ? 'active' : ''}">近30日</button>
+              </div>
+              <button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(d)}" style="height:28px;font-size:11.5px">去起量复盘看全部 ↗</button>
+            </div>
+          </div>
+          <div style="padding:10px 16px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px">
+              <span style="color:var(--pr-mut)">分抖音号：</span>${awChips}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px">
+              <span style="color:var(--pr-mut)">分档位：</span>${tierChips}
+            </div>
+            <div class="pr-table-wrap">
+              <table class="pr-table">
+                <thead><tr><th>日期</th><th>抖音号</th><th>档位模式</th><th class="col-num">消耗</th><th class="col-num">24h GMV</th><th class="col-num">24h ROI</th><th>状态</th></tr></thead>
+                <tbody>${top5.map(fmtRow).join('')}</tbody>
+              </table>
+            </div>
+            ${rest.length ? `<details style="font-size:11.5px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${rest.length} 笔历史记录</summary><div class="pr-table-wrap" style="margin-top:6px"><table class="pr-table"><tbody>${rest.map(fmtRow).join('')}</tbody></table></div></details>` : ''}
+          </div>
+        </article>`;
+    }
+
+    function renderPending() {
+      const box = qs('#panel-pending');
+      const list = snap.pendingBatches || [];
+      if (!list.length) {
+        const bundles = snap.latestBundles || [];
+        if (!bundles.length) {
+          box.innerHTML = '<div class="pr-empty">当前暂无待确认起量批次。定时扫描状态可在「登录与授权」中查看。</div>';
+          return;
+        }
+        box.innerHTML = `
+          <div class="pr-preview-hd">
+            <span>当前无待确认飞书群卡；下方为最近一轮扫描命中的 <strong>${bundles.length} 部剧</strong>（已在冷却期或刚处理完毕）</span>
+            <span class="pr-badge">60 分钟冷却 + 增量复推</span>
+          </div>
+          <div class="pr-preview-grid">
+            ${bundles.map((b) => {
+              const tags = Array.from(new Set((b.potential_materials || []).flatMap((m) => m.hit_tags || [])));
+              const pots = b.potential_materials || [];
+              const topPots = pots.slice(0, 3);
+              const restPots = pots.slice(3);
+              return `
+                <div class="pr-preview-card">
+                  <div class="pr-preview-top">
+                    <div class="pr-drama-name" style="font-size:13.5px">${esc(b.drama_name || '-')} <span style="font-size:11.5px;color:var(--pr-mut);font-weight:400">· 命中 ${b.target_count || 0} 项</span></div>
+                    <span class="pr-badge ${b.push_eligible ? 'ok' : ''}">${b.push_eligible ? '可推卡' : '冷却中'}</span>
+                  </div>
+                  ${renderDramaHistoryInline(b.drama_name)}
+                  <div style="display:flex;gap:4px;flex-wrap:wrap">
+                    ${tags.map((t) => `<span class="pr-badge ${t.includes('双线') ? 'both' : t.includes('常规') ? 'norm' : t.includes('全域') ? 'univ' : 'hot'}">${esc(t)}</span>`).join('')}
+                  </div>
+                  <div class="pr-preview-metrics">
+                    <div><span>本组织 最高消耗</span><strong>${fmtMoney(b.max_org_cost || b.max_org_score || 0)}</strong></div>
+                    <div><span>全域 GMV</span><strong>${Number(b.max_org_gmv || 0) > 0 ? fmtMoney(b.max_org_gmv) : '—'}</strong></div>
+                    <div><span>全域 ROI</span><strong>${Number(b.max_org_gmv || 0) > 0 ? Number(b.top_org_roi || 0).toFixed(2) : '—'}</strong></div>
+                    <div><span>消耗预估时速</span><strong style="color:var(--pr-warn)">${fmtMoney(b.max_1h_delta || 0)}/h</strong></div>
+                  </div>
+                  <div class="pr-card-mats">
+                    <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pr-mut)">
+                      <span>实际潜力素材（${pots.length} 条）</span>
+                      <span>消耗 · GMV · ROI · 时速</span>
+                    </div>
+                    ${topPots.map((m) => fmtMatRowHtml(m, false)).join('')}
+                    ${restPots.length ? `<details style="font-size:11px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${restPots.length} 条素材</summary><div style="display:flex;flex-direction:column;gap:5px;margin-top:5px">${restPots.map((m) => fmtMatRowHtml(m, false)).join('')}</div></details>` : ''}
+                  </div>
+                  ${(() => {
+                    const tgts = b.targets || [];
+                    if (!tgts.length) return '';
+                    const topT = tgts.slice(0, 3);
+                    const restT = tgts.slice(3);
+                    return `
+                      <div class="pr-card-mats">
+                        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pr-mut)">
+                          <span>命中目标项目（${tgts.length} 个）</span>
+                          <span>项目当日：消耗 · GMV · ROI</span>
+                        </div>
+                        ${topT.map((t) => fmtTargetPreviewRowHtml(t)).join('')}
+                        ${restT.length ? `<details style="font-size:11px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${restT.length} 个项目</summary><div style="display:flex;flex-direction:column;gap:5px;margin-top:5px">${restT.map((t) => fmtTargetPreviewRowHtml(t)).join('')}</div></details>` : ''}
+                      </div>`;
+                  })()}
+                </div>`;
+            }).join('')}
+          </div>`;
+        return;
+      }
+
+      const activeTickets = new Set(list.map((e) => String(e.ticket || '')));
+      for (const k of pendingDrafts.keys()) {
+        if (!activeTickets.has(k)) pendingDrafts.delete(k);
+      }
+
+      const cfgObj = snap.config || {};
+      const regDefBudget = Number(cfgObj.raiseBudget ?? 128888);
+      const regDefHours = Number(cfgObj.raiseHours ?? 3);
+      const expDefBudget = Number(cfgObj.exploreRaiseBudget ?? 1000);
+      const expDefHours = Number(cfgObj.exploreRaiseHours ?? 3);
+
+      box.innerHTML = list.map((entry) => {
+        const b = entry.bundle || {};
+        const pots = b.potential_materials || [];
+        const targets = b.targets || [];
+        const isProc = entry.status === 'processing';
+        const ro = entry.raise_options || null;
+        const draft = pendingDrafts.get(String(entry.ticket || '')) || null;
+        const baseSw = ro ? (String(ro.adjust_material_switch || 'OFF').toUpperCase() === 'ON' ? 'ON' : 'OFF') : (String(cfgObj.raiseIntensitySwitch || 'OFF').toUpperCase() === 'ON' ? 'ON' : 'OFF');
+        const effSw = draft ? draft.sw : baseSw;
+        const effStopOld = draft ? Boolean(draft.stopOld) : Boolean(ro?.stop_existing_tasks);
+        const effBudget = draft ? draft.budget : (ro && ro.budget ? Number(ro.budget) : (effSw === 'ON' ? expDefBudget : regDefBudget));
+        const effHours = draft ? draft.hours : (ro && ro.hours ? Number(ro.hours) : (effSw === 'ON' ? expDefHours : regDefHours));
+        const pendTipTxt = effStopOld
+          ? '⚠ 将先关停所选项目在跑起量任务，再开启新任务'
+          : `${effSw === 'ON' ? '放量探索模式 · 时长最低 3h' : '常规起量模式'} · 不停旧（冲突素材自动跳过）`;
+        const roBadge = ro
+          ? `<span class="pr-badge ${ro.adjust_material_switch === 'ON' ? 'both' : 'univ'}">${ro.adjust_material_switch === 'ON' ? '放量探索 ON' : '放量探索 OFF'} · ¥${Math.round(ro.budget || 0)}/${ro.hours || 0}h${ro.stop_existing_tasks ? ' · 停旧开新' : ''}</span>`
+          : '';
+        const manBadge = entry.manual ? '<span class="pr-badge norm">手动发卡</span>' : '';
+        return `
+          <article class="pr-drama-card" data-ticket="${esc(entry.ticket)}">
+            <div class="pr-drama-hd">
+              <div class="pr-drama-title">
+                <span class="pr-drama-name">${esc(b.drama_name || entry.drama_name)}</span>
+                <span class="pr-badge ${isProc ? 'univ' : 'warn'}">${isProc ? '提交中' : '待确认'}</span>
+                ${manBadge}${roBadge}
+                <span class="pr-badge">命中 ${targets.length} 个项目</span>
+                <span class="pr-badge">有效至 ${esc(String(entry.expires_at || '').slice(11, 16))}</span>
+              </div>
+              <div class="pr-actions">
+                <button class="pr-btn primary js-confirm-sel" data-ticket="${esc(entry.ticket)}" ${isProc ? 'disabled' : ''}>起量勾选项目</button>
+                <button class="pr-btn ghost-danger js-cancel-batch" data-ticket="${esc(entry.ticket)}" ${isProc ? 'disabled' : ''}>跳过并冷却</button>
+              </div>
+            </div>
+            <div class="pr-pending-opts" data-ticket="${esc(entry.ticket)}">
+              <label class="pr-chk">
+                <input type="checkbox" class="js-pend-explore" data-ticket="${esc(entry.ticket)}" ${effSw === 'ON' ? 'checked' : ''} ${isProc ? 'disabled' : ''} />
+                <span>开启放量探索</span>
+              </label>
+              <label class="pr-pend-field">
+                <span>起量预算(元)</span>
+                <input type="number" class="js-pend-budget" data-ticket="${esc(entry.ticket)}" min="50" step="50" value="${esc(effBudget)}" ${isProc ? 'disabled' : ''} />
+              </label>
+              <label class="pr-pend-field">
+                <span>调控时长(h)</span>
+                <input type="number" class="js-pend-hours hours" data-ticket="${esc(entry.ticket)}" min="0.5" max="168" step="0.5" value="${esc(effHours)}" ${isProc ? 'disabled' : ''} />
+              </label>
+              <label class="pr-chk">
+                <input type="checkbox" class="js-pend-stop-old" data-ticket="${esc(entry.ticket)}" ${effStopOld ? 'checked' : ''} ${isProc ? 'disabled' : ''} />
+                <span>停旧开新</span>
+              </label>
+              <span class="pr-pend-tip ${effStopOld ? 'on' : ''}">${pendTipTxt}</span>
+            </div>
+            <div class="pr-drama-body">
+              <div style="grid-column:1/-1">${renderDramaHistoryInline(b.drama_name || entry.drama_name)}</div>
+              <div class="pr-subbox">
+                <div class="pr-subbox-hd"><span>本组织 全组织潜力素材信号（同剧 Top5 王牌选材）</span><span>消耗 · GMV / ROI · 时速</span></div>
+                ${pots.slice(0, 5).map((p) => {
+                  const hasU = (p.lines || []).includes('universal') || Number(p.org_gmv_today || 0) > 0 || Number(p.org_roi_today || 0) > 0;
+                  const subLine = hasU
+                    ? `GMV ${fmtMoney(p.org_gmv_today || 0)} · ROI ${Number(p.org_roi_today || 0).toFixed(2)} · ${fmtMoney(p.gmv_1h_delta || 0)}/h`
+                    : `${fmtMoney(p.gmv_1h_delta || 0)}/h`;
+                  return `
+                  <div class="pr-item-row">
+                    <div class="pr-item-main">
+                      <div class="pr-item-name">${esc((p.material_name || p.material_id || '').slice(0, 52))}</div>
+                      <div class="pr-item-meta">
+                        <span class="mono copy-id" data-copy="${esc(p.material_id)}">${esc(p.material_id)}</span>
+                        <span>${p.account_count || 1} 户</span>
+                        ${(p.hit_tags || []).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join('')}
+                      </div>
+                    </div>
+                    <div class="pr-num-col">
+                      <div class="pr-num-main">${fmtMoney(p.org_cost_today || p.org_score_today || 0)}</div>
+                      <div class="pr-num-sub">${subLine}</div>
+                    </div>
+                  </div>`;
+                }).join('')}
+              </div>
+              <div class="pr-subbox">
+                <div class="pr-subbox-hd"><span>命中你的启用中全域项目（勾选需要起量的项目）</span><span>同剧交集素材</span></div>
+                ${targets.map((t) => `
+                  <label class="pr-item-row" style="cursor:pointer">
+                    <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
+                      <input type="checkbox" class="js-proj-chk" data-ticket="${esc(entry.ticket)}" value="${esc(t.project_id)}" checked ${isProc ? 'disabled' : ''} style="margin-top:3px" />
+                      <div class="pr-item-main">
+                        <div class="pr-item-name">${esc((t.project_name || t.project_id || '').slice(0, 50))}</div>
+                        <div class="pr-item-meta">
+                          <span class="mono">项目 ${esc(t.project_id)}</span>
+                          <span class="mono">户 ${esc(t.advertiser_id)}</span>
+                        </div>
+                        <div style="margin-top:3px;font-size:11px;color:var(--pr-mut)">
+                          项目当日：${fmtProjMetricsInline(t)}
+                        </div>
+                      </div>
+                    </div>
+                    <span class="pr-badge univ">Top ${(t.materials || []).length} 素材</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          </article>`;
+      }).join('');
+    }
+
+    function renderMaterials() {
+      const q = (qs('#matSearch').value || '').trim().toLowerCase();
+      const rows = (snap.potentialMaterials || []).filter((m) => {
+        const lines = m.lines || [];
+        if (curLineFilter === 'universal' && !lines.includes('universal')) return false;
+        if (curLineFilter === 'normal' && !lines.includes('normal')) return false;
+        if (curLineFilter === 'both' && !(lines.includes('universal') && lines.includes('normal'))) return false;
+        if (q) {
+          const hay = `${m.drama_name || ''} ${m.material_name || ''} ${m.material_id || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      qs('#matTableBody').innerHTML = rows.length ? rows.map((m) => {
+        const lines = m.lines || [];
+        const isBoth = lines.includes('universal') && lines.includes('normal');
+        const lineHtml = isBoth
+          ? '<span class="pr-badge both">双线共振</span>'
+          : lines.map((l) => `<span class="pr-badge ${l === 'normal' ? 'norm' : 'univ'}">${l === 'normal' ? '常规/测试' : '全域'}</span>`).join('') || '<span class="pr-badge univ">全域</span>';
+        const hasUniv = lines.includes('universal') || Number(m.org_gmv_today || 0) > 0 || Number(m.org_roi_today || 0) > 0;
+        const gmvRoiHtml = hasUniv
+          ? `<div>${fmtMoney(m.org_gmv_today || 0)}</div><div style="font-size:11px;color:var(--pr-mut)">ROI ${Number(m.org_roi_today || 0).toFixed(2)}</div>`
+          : '<span style="color:var(--pr-mut)">—</span>';
+        return `<tr>
+          <td><strong>${esc(m.drama_name || '-')}</strong></td>
+          <td>
+            <div style="color:var(--pr-txt)">${esc((m.material_name || '(未命名视频素材)').slice(0, 62))}</div>
+            <div style="margin-top:2px"><span class="mono copy-id" data-copy="${esc(m.material_id)}" title="点击复制素材 ID">${esc(m.material_id)}</span></div>
+          </td>
+          <td class="col-nowrap">${lineHtml}</td>
+          <td class="col-num"><strong>${fmtMoney(m.org_cost_today || m.org_score_today || 0)}</strong></td>
+          <td class="col-num">${gmvRoiHtml}</td>
+          <td class="col-num" style="color:var(--pr-warn);font-weight:600">${fmtMoney(m.gmv_1h_delta || 0)}/h</td>
+          <td class="col-num">${m.account_count || 1} 户</td>
+          <td class="col-nowrap">${(m.hit_tags || []).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join(' ')}</td>
+          <td class="col-nowrap"><button type="button" class="pr-btn js-mat-manual" data-drama="${esc(m.drama_name || '')}" data-mid="${esc(m.material_id || '')}" style="height:26px;padding:0 8px;font-size:11.5px">手动起量</button></td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--pr-mut);padding:28px">暂无匹配的 本组织 潜力素材</td></tr>';
+    }
+
+    function renderHistory() {
+      const rq = snap.retryQueue || [];
+      const warns = (snap.summary || {}).warnings || [];
+      qs('#retryStatusBox').innerHTML = rq.length
+        ? `当前 40100 重试队列：<strong>${rq.length}</strong> 条（${rq.map((x) => `<span class="mono">${esc(x.project_id)}</span> 第${x.attempts}次`).join(' · ')}）`
+        : '<span style="color:var(--pr-ok)">●</span> 当前 40100 自动重试队列为空';
+      qs('#diagWarnBox').textContent = warns.length ? `最近告警：${warns.join(' | ')}` : '';
+
+      const hist = snap.history || [];
+      qs('#histTableBody').innerHTML = hist.length ? hist.map((h) => {
+        const okCnt = Number(h.ok_count || 0);
+        const qCnt = Number(h.queued_count || 0);
+        const fCnt = Number(h.fail_count || 0);
+        const statusTone = h.status === 'confirmed' ? (fCnt > 0 && okCnt === 0 ? 'bad' : (qCnt > 0 ? 'warn' : 'ok')) : 'bad';
+        const statusText = h.status === 'confirmed' ? (qCnt > 0 ? '重试中' : '已完成') : (h.status || '失败');
+        const results = h.results || [];
+        const detailHtml = results.length ? `<div class="pr-res-list">${results.map((r) => {
+          const tone = r.ok ? 'ok' : (r.queued ? 'warn' : (r.skipped ? 'warn' : 'bad'));
+          const rightText = r.ok
+            ? (r.stopped_old_tasks ? `停旧建单 · ${esc(r.schedule_id || '')}` : (r.retried ? `自动重试成功 · ${esc(r.schedule_id || '')}` : `已建单 · ${esc(r.schedule_id || '')}`))
+            : (r.skipped ? `已跳过 · ${humanizeError(r.error)}` : humanizeError(r.error));
+          const fullTip = r.ok ? `项目 ${r.project_id} → 任务 ${r.schedule_id}` : `项目 ${r.project_id}\n${r.error || ''}`;
+          return `
+            <div class="pr-res-item" title="${esc(fullTip)}">
+              <div class="pr-res-left">
+                <span class="pr-res-dot ${tone}"></span>
+                <span class="pr-res-proj">${esc(shortProjectLabel(r))}</span>
+              </div>
+              <span class="pr-res-right ${tone} mono">${esc(rightText)}</span>
+            </div>`;
+        }).join('')}</div>` : '<span style="color:var(--pr-mut)">—</span>';
+
+        const ro = h.raise_options || null;
+        const roHtml = ro
+          ? `<div style="margin-top:4px"><span class="pr-badge ${ro.adjust_material_switch === 'ON' ? 'both' : ''}">${ro.adjust_material_switch === 'ON' ? '放量探索 ON' : '放量探索 OFF'} · ¥${Math.round(ro.budget || 0)}/${ro.hours || 0}h${ro.stop_existing_tasks ? ' · 停旧开新' : ''}</span></div>`
+          : '';
+        const srcBadge = h.source === 'console_manual'
+          ? '<span class="pr-badge norm">手动直起</span>'
+          : (h.source === 'console' ? '<span class="pr-badge univ">总控台</span>' : '<span class="pr-badge">飞书卡</span>');
+
+        return `<tr>
+          <td class="col-nowrap mono" style="color:var(--pr-mut)">${esc(String(h.at || '').slice(5, 19).replace('T', ' '))}</td>
+          <td><strong>${esc(h.drama_name || '-')}</strong>${roHtml}</td>
+          <td class="col-nowrap">${srcBadge}</td>
+          <td class="col-nowrap"><span class="pr-badge ${statusTone}">${esc(statusText)}</span></td>
+          <td class="col-nowrap">
+            <span class="pr-stat-chips">
+              <span class="pr-stat-chip ${okCnt ? 'ok' : 'zero'}" title="成功">${okCnt} 成</span>
+              <span class="pr-stat-chip ${qCnt ? 'warn' : 'zero'}" title="重试中">${qCnt} 试</span>
+              <span class="pr-stat-chip ${fCnt ? 'bad' : 'zero'}" title="失败">${fCnt} 败</span>
+            </span>
+          </td>
+          <td>${detailHtml}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--pr-mut);padding:28px">暂无历史起量记录</td></tr>';
+    }
+
+    async function load() {
+      snap = await apiGet('/api/potential-raise/status');
+      renderAll();
+    }
+
+    async function loadActiveRange(startDate, endDate, force = false) {
+      if (activeRangeLoading) return;
+      curActiveStartDate = startDate;
+      curActiveEndDate = endDate;
+      activeRangeLoading = true;
+      activeRangeError = '';
+      renderActiveTasks();
+      try {
+        const res = await apiPost('/api/potential-raise/active/range', {
+          startDate,
+          endDate,
+          preset: curActiveDatePreset,
+          force,
+        });
+        if (!res.ok) {
+          activeRangeError = res.data?.error || '查询区间起量数据失败';
+          toast(activeRangeError);
+        } else {
+          activeRangeData = res.data || {};
+          const cnt = Number(res.data?.total_count ?? (res.data?.tasks || []).length ?? 0);
+          toast(`已加载 ${startDate}${endDate !== startDate ? ' ~ ' + endDate : ''}：共 ${cnt} 个任务${res.data?.cache_hit ? '（缓存命中）' : ''}`);
+        }
+      } finally {
+        activeRangeLoading = false;
+        renderActiveTasks();
+      }
+    }
+
+    async function triggerActiveRefresh(force = false) {
+      if (activeRefreshing) return;
+      activeRefreshing = true;
+      renderActiveTasks();
+      try {
+        const res = await apiPost('/api/potential-raise/active/refresh', { force });
+        if (!res.ok) {
+          toast(res.data?.error || '刷新起量中数据失败');
+        } else {
+          toast(`已同步：调控中 ${res.data?.active_count ?? 0} 个 / 今日 ${res.data?.today_total_count ?? 0} 个`);
+        }
+        await load();
+      } finally {
+        activeRefreshing = false;
+        renderActiveTasks();
+      }
+    }
+
+    async function loadReviewData() {
+      if (reviewLoading) return;
+      reviewLoading = true;
+      renderReviewPanel();
+      try {
+        const params = new URLSearchParams();
+        if (curReviewPreset === 'custom' && curReviewStartDate && curReviewEndDate) {
+          params.set('startDate', curReviewStartDate);
+          params.set('endDate', curReviewEndDate);
+        } else {
+          const days = curReviewPreset === '30d' ? 30 : (curReviewPreset === '14d' ? 14 : 7);
+          params.set('days', String(days));
+        }
+        params.set('winRoiThreshold', String(curReviewWinRoi || 0.8));
+        const [statsRes, listRes] = await Promise.all([
+          apiGet('/api/potential-raise/archive/stats?' + params.toString()),
+          apiGet('/api/potential-raise/archive/list?' + params.toString() + '&limit=300'),
+        ]);
+        reviewStatsData = statsRes || {};
+        reviewListData = listRes || {};
+        if (qs('#cntReview') && statsRes?.overview) {
+          qs('#cntReview').textContent = Number(statsRes.overview.taskCount || 0);
+        }
+      } finally {
+        reviewLoading = false;
+        renderReviewPanel();
+      }
+    }
+
+    function renderReviewPanel() {
+      const box = qs('#panel-review');
+      if (!box) return;
+      const stats = reviewStatsData || {};
+      const ov = stats.overview || snap?.archiveOverview || {};
+      const bit = snap?.bitableStatus || {};
+      const sDate = curReviewStartDate || stats.startDate || getBjDateStr(-6);
+      const eDate = curReviewEndDate || stats.endDate || getBjDateStr(0);
+      const roiColor = (v) => {
+        const n = Number(v || 0);
+        return n >= 1.0 ? 'var(--pr-ok)' : (n >= curReviewWinRoi ? 'var(--pr-warn)' : 'var(--pr-bad)');
+      };
+
+      const topBar = `
+        <div class="pr-preview-hd" style="gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="pr-seg" id="reviewPresetSeg">
+              <button type="button" data-rp="7d" class="${curReviewPreset === '7d' ? 'active' : ''}">近7日</button>
+              <button type="button" data-rp="14d" class="${curReviewPreset === '14d' ? 'active' : ''}">近14日</button>
+              <button type="button" data-rp="30d" class="${curReviewPreset === '30d' ? 'active' : ''}">近30日</button>
+              <button type="button" data-rp="custom" class="${curReviewPreset === 'custom' ? 'active' : ''}">自定义</button>
+            </div>
+            ${curReviewPreset === 'custom' ? `
+              <input type="date" class="pr-date-input" id="revStartDate" value="${esc(sDate)}" />
+              <span style="color:var(--pr-mut)">至</span>
+              <input type="date" class="pr-date-input" id="revEndDate" value="${esc(eDate)}" />
+              <button type="button" class="pr-btn primary" id="revCustomQueryBtn" style="height:28px;padding:0 10px">查询</button>
+            ` : ''}
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--pr-mut)">
+              达标 ROI ≥
+              <input type="number" id="revWinRoiInput" step="0.05" min="0" max="5" value="${esc(curReviewWinRoi)}" class="pr-input" style="width:66px;height:28px;font-size:12px" />
+            </label>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" class="pr-btn" id="revFinalizeBtn" ${reviewBusyAction ? 'disabled' : ''}>回刷 24h 终版</button>
+            <button type="button" class="pr-btn" id="revBackfillBtn" ${reviewBusyAction ? 'disabled' : ''}>回填近7日</button>
+            ${bit.configured ? `
+              <button type="button" class="pr-btn primary" id="revBitableSyncBtn" ${reviewBusyAction ? 'disabled' : ''}>同步飞书多维表格</button>
+              <a class="pr-btn" href="${esc(bit.url)}" target="_blank" rel="noopener">打开多维表格 ↗</a>
+            ` : `
+              <button type="button" class="pr-btn primary" id="revBitableInitBtn" ${reviewBusyAction ? 'disabled' : ''}>一键建表并同步多维表格</button>
+            `}
+          </div>
+        </div>
+        <section class="pr-kpis" style="margin-bottom:12px">
+          <div class="pr-kpi">
+            <div class="pr-kpi-lbl"><span>归档起量任务</span><span class="pr-badge univ">${esc(stats.startDate || sDate)} ~ ${esc(stats.endDate || eDate)}</span></div>
+            <div class="pr-kpi-val accent">${Number(ov.taskCount || 0)}</div>
+            <div class="pr-kpi-sub">24h终版 ${Number(ov.finalizedCount || 0)} · 待回刷 ${Number(ov.pendingFinalizeCount || 0)} · 在跑 ${Number(ov.runningCount || 0)}</div>
+          </div>
+          <div class="pr-kpi">
+            <div class="pr-kpi-lbl"><span>区间起量总消耗</span><span class="pr-badge">平均消化 ${Number(ov.avgBudgetProgressPct || 0).toFixed(1)}%</span></div>
+            <div class="pr-kpi-val">${fmtMoney(ov.totalCost || 0)}</div>
+            <div class="pr-kpi-sub">含全部已归档探索与常规起量</div>
+          </div>
+          <div class="pr-kpi">
+            <div class="pr-kpi-lbl"><span>区间 24h 总回收</span><span class="pr-badge ok">24h 归因口径</span></div>
+            <div class="pr-kpi-val ok">${fmtMoney(ov.totalGmv24h || 0)}</div>
+            <div class="pr-kpi-sub">任务结束满 24h 自动锁死终版</div>
+          </div>
+          <div class="pr-kpi">
+            <div class="pr-kpi-lbl"><span>区间加权 ROI & 胜率</span><span class="pr-badge warn">达标 ≥ ${curReviewWinRoi}</span></div>
+            <div class="pr-kpi-val" style="color:${roiColor(ov.avgRoi24h)}">${Number(ov.avgRoi24h || 0).toFixed(2)}</div>
+            <div class="pr-kpi-sub">达标任务 ${Number(ov.winCount || 0)}/${Number(ov.costedCount || 0)}（胜率 ${Number(ov.winRate || 0).toFixed(1)}%）</div>
+          </div>
+        </section>`;
+
+      if (reviewLoading && !reviewStatsData) {
+        box.innerHTML = topBar + '<div class="pr-empty">正在读取 :8890 历史起量复盘数据…</div>';
+        return;
+      }
+      if (reviewStatsData && reviewStatsData.ok === false) {
+        box.innerHTML = topBar + `<div class="pr-empty">${esc(reviewStatsData.error || '暂无历史复盘数据')}</div>`;
+        return;
+      }
+
+      const dimTabs = `
+        <div class="pr-toolbar" style="padding:10px 14px">
+          <div class="pr-seg" id="reviewDimSeg">
+            <button type="button" data-dim="drama" class="${curReviewDim === 'drama' ? 'active' : ''}">按剧目复盘 (${(stats.byDrama || []).length})</button>
+            <button type="button" data-dim="tier" class="${curReviewDim === 'tier' ? 'active' : ''}">按档位 / 模式 (${(stats.byTier || []).length})</button>
+            <button type="button" data-dim="aweme" class="${curReviewDim === 'aweme' ? 'active' : ''}">按抖音号 (${(stats.byAweme || []).length})</button>
+            <button type="button" data-dim="material" class="${curReviewDim === 'material' ? 'active' : ''}">按素材 Top (${(stats.byMaterial || []).length})</button>
+            <button type="button" data-dim="tasks" class="${curReviewDim === 'tasks' ? 'active' : ''}">归档明细 (${(reviewListData?.tasks || []).length})</button>
+          </div>
+          <span style="font-size:11.5px;color:var(--pr-mut)">所有指标基于 SQLite 永久复盘库 · 支持 24h 终版回刷</span>
+        </div>`;
+
+      let tableHtml = '';
+      if (curReviewDim === 'drama') {
+        const rows = stats.byDrama || [];
+        tableHtml = `
+          <table class="pr-table"><thead><tr>
+            <th>剧目名称</th><th class="col-num">起量次数</th><th class="col-num">总消耗</th>
+            <th class="col-num">24h GMV</th><th class="col-num">24h ROI</th><th class="col-num">胜率</th>
+            <th class="col-num">平均消化率</th><th>最佳抖音号</th><th>最佳档位</th>
+          </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>
+            <td><button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(r.label)}" style="height:26px;padding:0 8px;font-size:12px;font-weight:700" title="查看该剧归档明细">${esc(r.label)} ↗</button></td>
+            <td class="col-num">${r.taskCount} <span style="color:var(--pr-mut);font-size:11px">(${r.finalizedCount}终)</span></td>
+            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
+            <td class="col-num">${Number(r.winRate || 0).toFixed(1)}%</td>
+            <td class="col-num">${Number(r.avgProgressPct || 0).toFixed(1)}%</td>
+            <td>${r.bestAweme ? `${esc(r.bestAweme)} <span style="color:${roiColor(r.bestAwemeRoi)}">(${Number(r.bestAwemeRoi || 0).toFixed(2)})</span>` : '—'}</td>
+            <td>${esc(r.bestTierLabel || '—')}</td>
+          </tr>`).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--pr-mut);padding:26px">暂无复盘记录，可点上方「回填近7日」立即入库</td></tr>'}</tbody></table>`;
+      } else if (curReviewDim === 'tier' || curReviewDim === 'aweme') {
+        const rows = curReviewDim === 'tier' ? (stats.byTier || []) : (stats.byAweme || []);
+        const colName = curReviewDim === 'tier' ? '起量档位 / 模式' : '抖音号';
+        tableHtml = `
+          <table class="pr-table"><thead><tr>
+            <th>${colName}</th><th class="col-num">任务数</th><th class="col-num">已定稿</th>
+            <th class="col-num">总消耗</th><th class="col-num">24h GMV</th><th class="col-num">24h ROI</th>
+            <th class="col-num">胜率</th><th class="col-num">平均消化率</th>
+          </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>
+            <td><button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(r.label)}" style="height:26px;padding:0 8px;font-size:12px;font-weight:700" title="查看该剧归档明细">${esc(r.label)} ↗</button></td>
+            <td class="col-num">${r.taskCount}</td>
+            <td class="col-num">${r.finalizedCount}</td>
+            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
+            <td class="col-num">${Number(r.winRate || 0).toFixed(1)}%</td>
+            <td class="col-num">${Number(r.avgProgressPct || 0).toFixed(1)}%</td>
+          </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--pr-mut);padding:26px">暂无数据</td></tr>'}</tbody></table>`;
+      } else if (curReviewDim === 'material') {
+        const rows = stats.byMaterial || [];
+        tableHtml = `
+          <table class="pr-table"><thead><tr>
+            <th>剧目</th><th>素材名称 / ID</th><th class="col-num">起量次数</th>
+            <th class="col-num">累计消耗</th><th class="col-num">累计 24h GMV</th><th class="col-num">24h ROI</th>
+          </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>
+            <td><strong>${esc(r.drama_name)}</strong></td>
+            <td><div>${esc((r.material_name || r.material_id || '').slice(0, 54))}</div><div class="mono copy-id" data-copy="${esc(r.material_id)}">${esc(r.material_id)}</div></td>
+            <td class="col-num">${r.taskCount}</td>
+            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
+          </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--pr-mut);padding:26px">暂无素材维度记录</td></tr>'}</tbody></table>`;
+      } else {
+        const rawRows = reviewListData?.tasks || [];
+        const dramaCounts = new Map();
+        const dateSet = new Set();
+        const awemeSet = new Set();
+        for (const r of rawRows) {
+          const dn = String(r.drama_name || '未知剧目').trim();
+          dramaCounts.set(dn, (dramaCounts.get(dn) || 0) + 1);
+          if (r.task_date) dateSet.add(String(r.task_date));
+          if (r.aweme_name) awemeSet.add(String(r.aweme_name));
+        }
+        const dramaOpts = [...dramaCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
+        const dateOpts = [...dateSet].sort().reverse();
+        const awemeOpts = [...awemeSet].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+
+        const qLower = curReviewFilterQuery.trim().toLowerCase();
+        const rows = rawRows.filter((r) => {
+          if (curReviewFilterDrama && String(r.drama_name || '') !== curReviewFilterDrama) return false;
+          if (curReviewFilterDate && String(r.task_date || '') !== curReviewFilterDate) return false;
+          if (curReviewFilterMode !== 'all' && String(r.adjust_switch || 'OFF') !== curReviewFilterMode) return false;
+          if (curReviewFilterAweme && String(r.aweme_name || '') !== curReviewFilterAweme) return false;
+          if (curReviewFilterState && String(r.finalize_state || '') !== curReviewFilterState) return false;
+          if (qLower) {
+            const hay = `${r.drama_name || ''} ${r.aweme_name || ''} ${r.project_name || ''} ${r.project_id || ''} ${r.task_id || ''} ${r.tier_label || ''}`.toLowerCase();
+            if (!hay.includes(qLower)) return false;
+          }
+          return true;
+        });
+
+        let filtCost = 0, filtGmv = 0;
+        for (const r of rows) {
+          filtCost += Number(r.stat_cost || 0);
+          filtGmv += Number(r.billing_gmv_24h || 0);
+        }
+        const filtRoi = filtCost > 0 ? (filtGmv / filtCost) : 0;
+
+        const finBadge = (s) => s === 'finalized'
+          ? '<span class="pr-badge ok">24h终版</span>'
+          : (s === 'running' ? '<span class="pr-badge univ">进行中</span>' : '<span class="pr-badge warn">待24h回刷</span>');
+        tableHtml = `
+          <div id="reviewTaskFilters" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--pr-line);border-bottom:1px solid var(--pr-line);background:rgba(255,255,255,.018)">
+            <select class="pr-select" id="revFilterDramaSel" style="width:auto;min-width:150px;max-width:210px;height:28px;font-size:12px">
+              <option value="">全部剧目 (${dramaOpts.length})</option>
+              ${dramaOpts.map(([dn, cnt]) => `<option value="${esc(dn)}" ${curReviewFilterDrama === dn ? 'selected' : ''}>${esc(dn)} (${cnt})</option>`).join('')}
+            </select>
+            <input class="pr-input" id="revFilterQuery" value="${esc(curReviewFilterQuery)}" placeholder="剧目 / 抖音号 / 任务ID 查询…" style="width:185px;height:28px;font-size:12px" />
+            <select class="pr-select" id="revFilterDate" style="width:auto;height:28px;font-size:12px">
+              <option value="">全部日期</option>
+              ${dateOpts.map((dt) => `<option value="${esc(dt)}" ${curReviewFilterDate === dt ? 'selected' : ''}>${esc(dt)}</option>`).join('')}
+            </select>
+            <select class="pr-select" id="revFilterMode" style="width:auto;height:28px;font-size:12px">
+              <option value="all" ${curReviewFilterMode === 'all' ? 'selected' : ''}>全部模式</option>
+              <option value="ON" ${curReviewFilterMode === 'ON' ? 'selected' : ''}>放量探索 ON</option>
+              <option value="OFF" ${curReviewFilterMode === 'OFF' ? 'selected' : ''}>常规起量 OFF</option>
+            </select>
+            <select class="pr-select" id="revFilterAweme" style="width:auto;height:28px;font-size:12px">
+              <option value="">全部抖音号</option>
+              ${awemeOpts.map((aw) => `<option value="${esc(aw)}" ${curReviewFilterAweme === aw ? 'selected' : ''}>${esc(aw)}</option>`).join('')}
+            </select>
+            <select class="pr-select" id="revFilterState" style="width:auto;height:28px;font-size:12px">
+              <option value="">全部状态</option>
+              <option value="finalized" ${curReviewFilterState === 'finalized' ? 'selected' : ''}>24h终版</option>
+              <option value="ended_wait_24h" ${curReviewFilterState === 'ended_wait_24h' ? 'selected' : ''}>待24h回刷</option>
+              <option value="running" ${curReviewFilterState === 'running' ? 'selected' : ''}>进行中</option>
+            </select>
+            <button type="button" class="pr-btn" id="revFilterResetBtn" style="height:28px;padding:0 10px;font-size:11.5px">重置</button>
+            <span style="margin-left:auto;font-size:11.5px;color:var(--pr-mut)">命中 <b>${rows.length}</b> 条 · 消耗 <b>${fmtMoney(filtCost)}</b> · 24h GMV <b>${fmtMoney(filtGmv)}</b> · ROI <b style="color:${roiColor(filtRoi)}">${filtRoi.toFixed(2)}</b></span>
+          </div>
+          <table class="pr-table"><thead><tr>
+            <th>日期</th><th>剧目 / 抖音号</th><th>档位模式</th><th class="col-num">消耗</th>
+            <th class="col-num">24h GMV</th><th class="col-num">24h ROI</th><th class="col-num">消化率</th><th>状态</th>
+          </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>
+            <td class="col-nowrap mono">${esc(r.task_date)}</td>
+            <td><div><strong>${esc(r.drama_name)}</strong> · ${esc(r.aweme_name || '—')}</div><div class="mono" style="font-size:11px;color:var(--pr-mut)">任务 ${esc(r.task_id)} · 项目 ${esc(r.project_id)}</div></td>
+            <td class="col-nowrap"><span class="pr-badge ${r.adjust_switch === 'ON' ? 'both' : 'univ'}">${esc(r.tier_label || '—')}</span></td>
+            <td class="col-num"><strong>${fmtMoney(r.stat_cost)}</strong></td>
+            <td class="col-num">${fmtMoney(r.billing_gmv_24h)}</td>
+            <td class="col-num"><strong style="color:${roiColor(r.roi_24h)}">${Number(r.roi_24h || 0).toFixed(2)}</strong></td>
+            <td class="col-num">${Number(r.budget_progress_pct || 0).toFixed(1)}%</td>
+            <td class="col-nowrap">${finBadge(r.finalize_state)}</td>
+          </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--pr-mut);padding:26px">暂无匹配筛选条件的任务明细</td></tr>'}</tbody></table>`;
+      }
+
+      box.innerHTML = `${topBar}<div class="pr-card-box">${dimTabs}<div class="pr-table-wrap">${tableHtml}</div></div>`;
+    }
+
+    async function switchTab(tabName) {
+      qsa('.pr-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabName));
+      qsa('.pr-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabName));
+      if (tabName === 'active') {
+        const mon = snap?.activeRaiseMonitor || {};
+        const genTs = Date.parse(mon.generated_at || '');
+        const stale = !Number.isFinite(genTs) || (Date.now() - genTs) > 180 * 1000;
+        if (stale && !activeRefreshing && !mon.inflight) {
+          triggerActiveRefresh(false);
+        }
+      }
+      if (tabName === 'review' && !reviewStatsData && !reviewLoading) {
+        loadReviewData();
+      }
+    }
+
+    function collectManualPayload() {
+      const checkedAw = qsa('.js-man-aweme:checked').map((c) => c.value);
+      const customAw = String(qs('#manAwemeCustom').value || '').split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean);
+      const sw = qs('#manExploreSwitch').value === 'ON' ? 'ON' : 'OFF';
+      const policy = qs('#manExistingPolicy').value || 'keep_and_coexist';
+      const stopOld = policy === 'stop_and_replace';
+      return {
+        drama: String(qs('#manDrama').value || '').trim(),
+        strategy: qs('#manStrategy').value,
+        topK: Number(qs('#manTopK').value) || 5,
+        specifiedMaterials: String(qs('#manSpecMats').value || '').trim(),
+        awemeNames: [...new Set([...checkedAw, ...customAw])],
+        subjectKeyword: String(qs('#manSubjectKw').value || '').trim(),
+        existingTaskPolicy: policy,
+        skipActiveTask: policy === 'skip',
+        raiseOptions: {
+          adjustMaterialSwitch: sw,
+          budget: Number(qs('#manBudget').value) || (sw === 'ON' ? Number(snap?.config?.exploreRaiseBudget ?? 1000) : Number(snap?.config?.raiseBudget ?? 128888)),
+          hours: Number(qs('#manHours').value) || (sw === 'ON' ? Number(snap?.config?.exploreRaiseHours ?? 3) : Number(snap?.config?.raiseHours ?? 3)),
+          existingTaskPolicy: policy,
+          stopExistingTasks: stopOld,
+        },
+      };
+    }
+
+    function renderManualPreview() {
+      const box = qs('#manPreviewBox');
+      if (!manualPreview) { box.innerHTML = ''; return; }
+      const d = manualPreview;
+      if (!d.ok) {
+        box.innerHTML = `<div class="pr-empty" style="color:var(--pr-bad)">${esc(d.error || '预检失败')}</div>`;
+        return;
+      }
+      const ro = d.raise_options || {};
+      const targets = d.targets || [];
+      const skipped = d.skipped_projects || [];
+      const warns = d.warnings || [];
+      box.innerHTML = `
+        <article class="pr-drama-card">
+          <div class="pr-drama-hd">
+            <div class="pr-drama-title">
+              <span class="pr-drama-name">${esc(d.drama_name)}</span>
+              <span class="pr-badge univ">${esc(d.strategy_label || d.strategy)}</span>
+              <span class="pr-badge ${ro.adjust_material_switch === 'ON' ? 'both' : 'ok'}">${esc(ro.intensity_label || '')} · ¥${Math.round(ro.budget || 0)}/${ro.hours || 0}h</span>
+              ${ro.stop_existing_tasks ? '<span class="pr-badge warn">先停旧再开新</span>' : '<span class="pr-badge">在跑素材自动跳过</span>'}
+              <span class="pr-badge">命中 ${targets.length} 个项目</span>
+              ${skipped.length ? `<span class="pr-badge warn">跳过 ${skipped.length} 个</span>` : ''}
+            </div>
+            <div class="pr-actions">
+              <button type="button" class="pr-btn" id="manSendCardBtn" ${targets.length ? '' : 'disabled'}>发送飞书起量卡到群</button>
+              <button type="button" class="pr-btn primary" id="manDirectBtn" ${targets.length ? '' : 'disabled'}>看板直接起量已勾选</button>
+            </div>
+          </div>
+          ${warns.length ? `<div style="padding:8px 16px;background:rgba(245,158,11,.1);color:var(--pr-warn);font-size:12px">${warns.map((w) => esc(w)).join('；')}</div>` : ''}
+          <div style="padding:12px 16px;display:flex;flex-direction:column;gap:8px">
+            ${targets.length ? targets.map((t) => `
+              <label class="pr-item-row" style="cursor:pointer;background:var(--pr-surf2);padding:10px 12px;border-radius:8px;border:1px solid var(--pr-line)">
+                <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
+                  <input type="checkbox" class="js-man-proj" value="${esc(t.project_id)}" checked style="margin-top:3px" />
+                  <div class="pr-item-main">
+                    <div class="pr-item-name">
+                      <strong>${esc(t.aweme_name || '-')}</strong> · ${esc(t.project_name || t.project_id)}
+                      ${t.has_active_task ? `<span class="pr-badge ${t.will_stop_old ? 'warn' : ''}" style="margin-left:6px">${t.will_stop_old ? '已有在跑起量 · 将先停旧再开新' : '已有在跑起量 · 未冲突素材继续开'}</span>` : ''}
+                      ${(t.skipped_active_material_ids || []).length ? `<span class="pr-badge" style="margin-left:6px">已剔除 ${t.skipped_active_material_ids.length} 条在跑素材</span>` : ''}
+                    </div>
+                    <div class="pr-item-meta">
+                      <span class="mono">项目 ${esc(t.project_id)}</span>
+                      <span class="mono">户 ${esc(t.advertiser_id)}</span>
+                      <span>${esc(t.company || '')}</span>
+                      <span>项目当日：${fmtProjMetricsInline(t)}</span>
+                    </div>
+                    <div style="margin-top:5px;font-size:11.5px;color:var(--pr-mut)">
+                      拟提交素材（${(t.materials || []).length} 条）：${(t.materials || []).map((m) => `<span class="pr-badge" style="margin:2px 4px 0 0">${esc((m.material_name || m.material_id).slice(0, 32))} <span class="mono">${esc(m.material_id)}</span></span>`).join('')}
+                    </div>
+                  </div>
+                </div>
+              </label>
+            `).join('') : '<div class="pr-empty">未命中满足条件的可起量项目（请检查剧名、抖音号或调整「已有起量任务处理方式」重试）</div>'}
+            ${skipped.length ? `<details style="margin-top:4px;font-size:12px;color:var(--pr-mut)"><summary style="cursor:pointer">已跳过项目明细（${skipped.length} 个）</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">${skipped.map((s) => `<div>· ${esc(s.aweme_name || '')} ${esc(s.project_name || s.project_id)} — ${esc(s.reason)}</div>`).join('')}</div></details>` : ''}
+          </div>
+        </article>`;
+    }
+
+    qsa('.pr-tab').forEach((el) => el.addEventListener('click', () => switchTab(el.dataset.tab)));
+    qs('#kpiRaisedCard')?.addEventListener('click', () => switchTab('active'));
+    qs('#panel-active')?.addEventListener('click', async (ev) => {
+      const fbtn = ev.target.closest('#activeFilterSeg button[data-af]');
+      if (fbtn) {
+        curActiveFilter = fbtn.dataset.af;
+        renderActiveTasks();
+        return;
+      }
+      const dbtn = ev.target.closest('#activeDateSeg button[data-adp]');
+      if (dbtn) {
+        const preset = dbtn.dataset.adp;
+        curActiveDatePreset = preset;
+        if (preset === 'today') {
+          activeRangeError = '';
+          renderActiveTasks();
+        } else if (preset === 'yesterday') {
+          const d = getBjDateStr(-1);
+          curActiveFilter = 'all';
+          await loadActiveRange(d, d, false);
+        } else if (preset === 'last7d') {
+          const s = getBjDateStr(-6);
+          const e = getBjDateStr(0);
+          curActiveFilter = 'all';
+          await loadActiveRange(s, e, false);
+        } else if (preset === 'custom') {
+          if (!curActiveStartDate || !curActiveEndDate) {
+            curActiveStartDate = getBjDateStr(-2);
+            curActiveEndDate = getBjDateStr(-1);
+          }
+          curActiveFilter = 'all';
+          renderActiveTasks();
+        }
+        return;
+      }
+      if (ev.target.closest('#activeRangeQueryBtn')) {
+        const s = String(qs('#activeStartDate')?.value || '').trim();
+        const e = String(qs('#activeEndDate')?.value || '').trim();
+        if (!s || !e) {
+          toast('请选择起止日期');
+          return;
+        }
+        if (s > e) {
+          toast('开始日期不能晚于结束日期');
+          return;
+        }
+        curActiveFilter = 'all';
+        await loadActiveRange(s, e, false);
+        return;
+      }
+      if (ev.target.closest('#activeRefreshBtn')) {
+        if (curActiveDatePreset === 'today') {
+          await triggerActiveRefresh(true);
+        } else {
+          const s = curActiveStartDate || activeRangeData?.start_date || getBjDateStr(-1);
+          const e = curActiveEndDate || activeRangeData?.end_date || s;
+          await loadActiveRange(s, e, true);
+        }
+        return;
+      }
+      const stopBtn = ev.target.closest('.js-stop-active');
+      if (stopBtn) {
+        const pid = stopBtn.dataset.pid || '';
+        const tid = stopBtn.dataset.tid || '';
+        const drama = stopBtn.dataset.drama || pid;
+        if (!window.confirm(`确认提前关停《${drama}》项目 ${pid} 的在跑起量任务？`)) return;
+        stopBtn.disabled = true;
+        stopBtn.textContent = '关停中…';
+        try {
+          const res = await apiPost('/api/potential-raise/active/stop', { projectId: pid, taskId: tid });
+          toast(res.ok ? `已关停项目 ${pid} 的起量任务` : (res.data?.error || '关停失败'));
+          await load();
+        } finally {
+          stopBtn.disabled = false;
+        }
+      }
+    });
+    qs('#panel-active')?.addEventListener('change', (ev) => {
+      if (ev.target?.id === 'activeSortSel') {
+        curActiveSort = ev.target.value;
+        renderActiveTasks();
+      }
+    });
+    qs('#panel-active')?.addEventListener('input', (ev) => {
+      if (ev.target?.id === 'activeSearchInput') {
+        curActiveQuery = ev.target.value || '';
+        renderActiveTasks();
+      }
+    });
+    qs('#openManualTabBtn').addEventListener('click', () => {
+      switchTab('manual');
+      qs('#manDrama').focus();
+    });
+    qs('#manAwemeAllBtn').addEventListener('click', () => {
+      qsa('.js-man-aweme').forEach((c) => { c.checked = false; });
+      qs('#manAwemeCustom').value = '';
+      toast('已切换为全部抖音号');
+    });
+    function updateManualPolicyHint() {
+      const policy = qs('#manExistingPolicy').value || 'keep_and_coexist';
+      const hint = qs('#manPolicyHint');
+      if (!hint) return;
+      const stopOld = policy === 'stop_and_replace';
+      if (policy === 'skip') {
+        hint.textContent = '项目只要有在跑起量任务，预检直接跳过该项目';
+        hint.style.color = 'var(--pr-mut)';
+      } else if (stopOld) {
+        hint.textContent = '⚠ 停旧开新模式：提交时将先关停所选项目当前在跑起量任务，再开新任务';
+        hint.style.color = 'var(--pr-warn)';
+      } else {
+        hint.textContent = '默认不停旧：保留老任务，对应素材当前已在跑将自动剔除或跳过';
+        hint.style.color = 'var(--pr-mut)';
+      }
+    }
+    qs('#manExistingPolicy').addEventListener('change', updateManualPolicyHint);
+    qs('#manStrategy').addEventListener('change', () => {
+      const st = qs('#manStrategy').value;
+      qs('#manSpecWrap').style.display = st === 'specified' ? '' : 'none';
+      qs('#manTopKWrap').style.display = st === 'specified' ? 'none' : '';
+    });
+    qs('#manExploreSwitch').addEventListener('change', () => {
+      const sw = qs('#manExploreSwitch').value;
+      const expDefB = Number(snap?.config?.exploreRaiseBudget ?? 1000);
+      const expDefH = Number(snap?.config?.exploreRaiseHours ?? 3);
+      const regDefB = Number(snap?.config?.raiseBudget ?? 128888);
+      if (sw === 'ON') {
+        if (Number(qs('#manHours').value) < 3) qs('#manHours').value = String(expDefH);
+        if (Number(qs('#manBudget').value) === regDefB) qs('#manBudget').value = String(expDefB);
+        qs('#manExploreHint').textContent = `已开启放量探索版（最低 3 小时，默认预算 ¥${expDefB} · 不停旧）`;
+        qs('#manExploreHint').style.color = 'var(--pr-warn)';
+      } else {
+        qs('#manExploreHint').textContent = '当前为常规起量模式（对应素材在跑自动跳过）；切换为「开启放量探索版」时调控时长最低 3 小时';
+        qs('#manExploreHint').style.color = 'var(--pr-mut)';
+      }
+      updateManualPolicyHint();
+    });
+    updateManualPolicyHint();
+    qsa('.js-man-preset').forEach((btn) => btn.addEventListener('click', () => {
+      qs('#manExploreSwitch').value = btn.dataset.sw;
+      qs('#manBudget').value = btn.dataset.budget;
+      qs('#manHours').value = btn.dataset.hours;
+      qs('#manExploreSwitch').dispatchEvent(new Event('change'));
+    }));
+    qs('#manPreviewBtn').addEventListener('click', async () => {
+      const payload = collectManualPayload();
+      if (!payload.drama) return toast('请先输入剧目名称');
+      const btn = qs('#manPreviewBtn');
+      btn.disabled = true;
+      btn.textContent = '预检中…';
+      try {
+        const res = await apiPost('/api/potential-raise/manual/preview', payload);
+        manualPreview = res.data || { ok: false, error: '预检无响应' };
+        renderManualPreview();
+        if (!res.ok) toast(manualPreview.error || '预检失败');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '预检匹配项目与素材';
+      }
+    });
+    qs('#manPreviewBox').addEventListener('click', async (ev) => {
+      const btnCard = ev.target.closest('#manSendCardBtn');
+      const btnDirect = ev.target.closest('#manDirectBtn');
+      if (!btnCard && !btnDirect) return;
+      if (!manualPreview || !manualPreview.ok) return;
+      const pids = qsa('.js-man-proj:checked').map((c) => c.value);
+      if (!pids.length) return toast('请至少勾选 1 个项目');
+      const mode = btnCard ? 'card' : 'direct';
+      const ro = manualPreview.raise_options || {};
+      const stopLine = ro.stop_existing_tasks
+        ? '\n⚠ 已有起量任务策略：先关停老任务，再开启新任务'
+        : '\n策略：不停旧任务，对应素材已在跑将自动跳过';
+      const confirmMsg = mode === 'card'
+        ? `确认发送飞书起量卡？\n剧目：${manualPreview.drama_name}\n勾选项目：${pids.length} 个\n参数：¥${Math.round(ro.budget || 0)} / ${ro.hours || 0}h / ${ro.intensity_label || ''}${stopLine}`
+        : `确认立即在平台创建起量任务？\n剧目：${manualPreview.drama_name}\n勾选项目：${pids.length} 个\n参数：¥${Math.round(ro.budget || 0)} / ${ro.hours || 0}h / ${ro.intensity_label || ''}${stopLine}`;
+      if (!window.confirm(confirmMsg)) return;
+
+      const btn = btnCard || btnDirect;
+      btn.disabled = true;
+      try {
+        const res = await apiPost('/api/potential-raise/manual/dispatch', {
+          ...collectManualPayload(),
+          dispatchMode: mode,
+          projectIds: pids,
+          targets: manualPreview.targets,
+        });
+        const d = res.data || {};
+        if (res.ok && d.ok) {
+          toast(mode === 'card'
+            ? `已发送飞书起量卡（${d.target_count || pids.length} 个项目）`
+            : `直接起量完成：成功 ${d.ok_count || 0} / 重试 ${d.queued_count || 0} / 失败 ${d.fail_count || 0}`);
+          await load();
+          switchTab(mode === 'card' ? 'pending' : 'history');
+        } else {
+          toast(d.error || '提交失败');
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    qs('#matTableBody').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('.js-mat-manual');
+      if (!btn) return;
+      qs('#manDrama').value = btn.dataset.drama || '';
+      qs('#manStrategy').value = 'specified';
+      qs('#manStrategy').dispatchEvent(new Event('change'));
+      qs('#manSpecMats').value = btn.dataset.mid || '';
+      switchTab('manual');
+      loadManualDramaHistory(btn.dataset.drama || '');
+      toast(`已带入《${btn.dataset.drama || ''}》与素材 ${btn.dataset.mid || ''}`);
+    });
+    qs('#lineSeg').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-line]');
+      if (!btn) return;
+      curLineFilter = btn.dataset.line;
+      qsa('#lineSeg button').forEach((b) => b.classList.toggle('active', b === btn));
+      renderMaterials();
+    });
+    qs('#matSearch').addEventListener('input', renderMaterials);
+    qs('#refreshBtn').addEventListener('click', load);
+    qs('#cfgToggleBtn').addEventListener('click', () => qs('#cfgDrawer').classList.toggle('open'));
+    qs('#cfgCloseBtn').addEventListener('click', () => qs('#cfgDrawer').classList.remove('open'));
+    qs('#cfgSaveBtn').addEventListener('click', async () => {
+      const res = await apiPost('/api/potential-raise/config', {
+        potentialDayThreshold: Number(qs('#cfgDayTh').value),
+        potential1hDeltaThreshold: Number(qs('#cfg1hTh').value),
+        dramaCooldownMinutes: Number(qs('#cfgCooldown').value),
+        orgDramaTopK: Number(qs('#cfgTopK').value),
+        raiseBudget: Number(qs('#cfgBudget').value),
+        raiseHours: Number(qs('#cfgHours').value),
+        exploreRaiseBudget: Number(qs('#cfgExploreBudget').value),
+        exploreRaiseHours: Number(qs('#cfgExploreHours').value),
+        cardDispatchMode: qs('#cfgDispatchMode')?.value || 'digest',
+        digestLowRoiFoldThreshold: Number(qs('#cfgLowRoiFold')?.value ?? 0.6),
+        bitableUrl: qs('#cfgBitableUrl')?.value || '',
+        enableUniversalLine: qs('#cfgUnivOn').checked,
+        enableNormalLine: qs('#cfgNormOn').checked,
+        bitableAutoSync: Boolean(qs('#cfgBitableAuto')?.checked),
+      });
+      toast(res.ok ? '阈值已保存并立即热生效' : `保存失败：${res.data?.error || res.status}`);
+      if (res.ok) { qs('#cfgDrawer').classList.remove('open'); await load(); }
+    });
+    qs('#listScan').onclick=()=>qs('#accountList').click();
+    qs('#accountList').onchange=async e=>{
+      const f=e.target.files[0];e.target.value='';if(!f)return;
+      try{
+        if(f.size>100000)throw Error();
+        const a=JSON.parse(await f.text());
+        if(!a.orgHash||!Array.isArray(a.universal)||!Array.isArray(a.normal))throw Error();
+        if(confirm('读取全域 '+a.universal.length+' 户、常规 '+a.normal.length+' 户的今日报表？仅预览，不发卡、不建单。'))await runScan({live:false,accountList:a});
+      }catch{toast('请选择账户清单 JSON，不要选 Token 文件')}
+    };
+    qs('#scanBtn').onclick=()=>runScan({live:false});
+    async function runScan(body){
+      qs('#scanBtn').disabled = true;
+      qs('#listScan').disabled=true;
+      qs('#scanBtnTxt').textContent = '扫描中…';
+      try{
+        const res = await apiPost('/api/potential-raise/scan',body);
+        await load();
+        if(res.data?.preview)await switchTab('materials');
+        toast(res.ok ? res.data?.message||'扫描完成' : res.data?.error||'扫描失败');
+        if(!res.ok){qs('#scanNotice').hidden=false;qs('#scanNotice').textContent=res.data?.error||'扫描失败'}
+      }catch{toast('本机服务连接中断，请检查启动窗口')}
+      finally{qs('#listScan').disabled=qs('#scanBtn').disabled=false;await load().catch(()=>{})}
+    }
+    document.addEventListener('click', (ev) => {
+      const cp = ev.target.closest('.copy-id');
+      if (cp && cp.dataset.copy) {
+        navigator.clipboard?.writeText(cp.dataset.copy).then(() => toast(`已复制素材 ID：${cp.dataset.copy}`)).catch(() => {});
+      }
+    });
+    qs('#panel-pending').addEventListener('change', (ev) => {
+      const row = ev.target.closest('.pr-pending-opts');
+      if (!row) return;
+      const ticket = row.dataset.ticket;
+      const chk = row.querySelector('.js-pend-explore');
+      const chkStop = row.querySelector('.js-pend-stop-old');
+      const inpB = row.querySelector('.js-pend-budget');
+      const inpH = row.querySelector('.js-pend-hours');
+      const tip = row.querySelector('.pr-pend-tip');
+      const cfgObj = snap?.config || {};
+      const regB = Number(cfgObj.raiseBudget ?? 128888);
+      const regH = Number(cfgObj.raiseHours ?? 3);
+      const expB = Number(cfgObj.exploreRaiseBudget ?? 1000);
+      const expH = Number(cfgObj.exploreRaiseHours ?? 3);
+      const sw = chk?.checked ? 'ON' : 'OFF';
+      const stopOld = Boolean(chkStop?.checked);
+      if (ev.target === chk) {
+        if (sw === 'ON') {
+          if (Number(inpB.value) === regB) inpB.value = String(expB);
+          if (Number(inpH.value) < 3) inpH.value = String(expH);
+        } else {
+          if (Number(inpB.value) === expB) inpB.value = String(regB);
+          if (Number(inpH.value) === expH) inpH.value = String(regH);
+        }
+      }
+      if (tip) {
+        tip.textContent = stopOld
+          ? '⚠ 将先关停所选项目在跑起量任务，再开启新任务'
+          : `${sw === 'ON' ? '放量探索模式 · 时长最低 3h' : '常规起量模式'} · 不停旧（冲突素材自动跳过）`;
+        tip.classList.toggle('on', stopOld);
+      }
+      pendingDrafts.set(ticket, { sw, stopOld, budget: Number(inpB.value), hours: Number(inpH.value) });
+    });
+    qs('#panel-pending').addEventListener('input', (ev) => {
+      const row = ev.target.closest('.pr-pending-opts');
+      if (!row) return;
+      const ticket = row.dataset.ticket;
+      const chk = row.querySelector('.js-pend-explore');
+      const chkStop = row.querySelector('.js-pend-stop-old');
+      const inpB = row.querySelector('.js-pend-budget');
+      const inpH = row.querySelector('.js-pend-hours');
+      pendingDrafts.set(ticket, { sw: chk?.checked ? 'ON' : 'OFF', stopOld: Boolean(chkStop?.checked), budget: Number(inpB.value), hours: Number(inpH.value) });
+    });
+    qs('#panel-pending').addEventListener('click', async (ev) => {
+      const btnConfirm = ev.target.closest('.js-confirm-sel');
+      if (btnConfirm) {
+        const ticket = btnConfirm.dataset.ticket;
+        const pids = qsa(`.js-proj-chk[data-ticket="${ticket}"]:checked`).map((c) => c.value);
+        if (!pids.length) return toast('请至少勾选 1 个项目');
+        const card = btnConfirm.closest('.pr-drama-card');
+        const chk = card?.querySelector('.js-pend-explore');
+        const chkStop = card?.querySelector('.js-pend-stop-old');
+        const inpB = card?.querySelector('.js-pend-budget');
+        const inpH = card?.querySelector('.js-pend-hours');
+        const sw = chk?.checked ? 'ON' : 'OFF';
+        const stopOld = Boolean(chkStop?.checked);
+        const budget = Number(inpB?.value);
+        const hours = Number(inpH?.value);
+        if (!Number.isFinite(budget) || budget < 50 || budget > 9999999) {
+          return toast('起量预算须在 50 ~ 9999999 元之间');
+        }
+        if (!Number.isFinite(hours) || hours < 0.5 || hours > 168) {
+          return toast('调控时长须在 0.5 ~ 168 小时之间');
+        }
+        if (sw === 'ON' && hours < 3) {
+          return toast('开启放量探索时，调控时长最低 3 小时');
+        }
+        if(!confirm('将按所选项目和预算实际提交起量任务，请确认。'))return;
+        btnConfirm.disabled = true;
+        btnConfirm.textContent = '提交中…';
+        const res = await apiPost('/api/potential-raise/action', {
+          action: 'confirm',
+          ticket,
+          projectIds: pids,
+          raiseOptions: { adjustMaterialSwitch: sw, budget, hours, stopExistingTasks: stopOld },
+        });
+        toast(res.ok ? `已提交 ${pids.length} 个项目起量（飞书群卡已同步）` : `${res.data?.error || '提交失败'}`);
+        if (res.ok) pendingDrafts.delete(ticket);
+        await load();
+        return;
+      }
+      const btnCancel = ev.target.closest('.js-cancel-batch');
+      if (btnCancel) {
+        const ticket = btnCancel.dataset.ticket;
+        const res = await apiPost('/api/potential-raise/action', { action: 'cancel', ticket });
+        toast(res.ok ? '已取消并置入冷却（飞书群卡已同步）' : `${res.data?.error || '取消失败'}`);
+        await load();
+      }
+    });
+
+    async function openDramaReview(dramaName) {
+      curReviewDim = 'tasks';
+      curReviewFilterDrama = String(dramaName || '').trim();
+      curReviewFilterQuery = '';
+      curReviewFilterDate = '';
+      curReviewFilterMode = 'all';
+      curReviewFilterAweme = '';
+      curReviewFilterState = '';
+      switchTab('review');
+      if (reviewStatsData) renderReviewPanel();
+      else await loadReviewData();
+    }
+
+    qs('#manDrama')?.addEventListener('input', () => {
+      clearTimeout(manHistoryTimer);
+      manHistoryTimer = setTimeout(() => loadManualDramaHistory(qs('#manDrama').value, manHistoryDays), 300);
+    });
+    qs('#manDrama')?.addEventListener('change', () => {
+      clearTimeout(manHistoryTimer);
+      loadManualDramaHistory(qs('#manDrama').value, manHistoryDays);
+    });
+    qs('#manDramaHistoryBox')?.addEventListener('click', (ev) => {
+      const mhdBtn = ev.target.closest('#manHistDaysSeg button[data-mhd]');
+      if (mhdBtn) {
+        loadManualDramaHistory(manHistoryDrama, Number(mhdBtn.dataset.mhd || 7));
+      }
+    });
+    document.addEventListener('click', (ev) => {
+      const goBtn = ev.target.closest('.js-goto-drama-review');
+      if (goBtn) {
+        openDramaReview(goBtn.dataset.drama || '');
+      }
+    });
+
+    qs('#panel-review').addEventListener('click', async (ev) => {
+      if (ev.target.closest('#revFilterResetBtn')) {
+        curReviewFilterDrama = '';
+        curReviewFilterQuery = '';
+        curReviewFilterDate = '';
+        curReviewFilterMode = 'all';
+        curReviewFilterAweme = '';
+        curReviewFilterState = '';
+        renderReviewPanel();
+        return;
+      }
+      const rpBtn = ev.target.closest('#reviewPresetSeg button[data-rp]');
+      if (rpBtn) {
+        curReviewPreset = rpBtn.dataset.rp;
+        if (curReviewPreset === 'custom') {
+          if (!curReviewStartDate) curReviewStartDate = getBjDateStr(-6);
+          if (!curReviewEndDate) curReviewEndDate = getBjDateStr(0);
+          renderReviewPanel();
+        } else {
+          loadReviewData();
+        }
+        return;
+      }
+      if (ev.target.closest('#revCustomQueryBtn')) {
+        curReviewStartDate = qs('#revStartDate')?.value || getBjDateStr(-6);
+        curReviewEndDate = qs('#revEndDate')?.value || getBjDateStr(0);
+        loadReviewData();
+        return;
+      }
+      const dimBtn = ev.target.closest('#reviewDimSeg button[data-dim]');
+      if (dimBtn) {
+        curReviewDim = dimBtn.dataset.dim;
+        renderReviewPanel();
+        return;
+      }
+      if (ev.target.closest('#revFinalizeBtn')) {
+        reviewBusyAction = true;
+        renderReviewPanel();
+        try {
+          const res = await apiPost('/api/potential-raise/archive/finalize', { mode: 'finalize' });
+          toast(res.ok ? `24h 终版回刷完成：定稿 ${res.data?.finalized || 0} 条` : `回刷失败：${res.data?.error || res.status}`);
+          await loadReviewData();
+        } finally {
+          reviewBusyAction = false;
+          renderReviewPanel();
+        }
+        return;
+      }
+      if (ev.target.closest('#revBackfillBtn')) {
+        reviewBusyAction = true;
+        renderReviewPanel();
+        try {
+          const res = await apiPost('/api/potential-raise/archive/finalize', { mode: 'backfill', days: 7 });
+          toast(res.ok ? `已回填近7日：入库 ${res.data?.archived_count || 0} 条（终版 ${res.data?.finalized_count || 0}）` : `回填失败：${res.data?.error || res.status}`);
+          await load();
+          await loadReviewData();
+        } finally {
+          reviewBusyAction = false;
+          renderReviewPanel();
+        }
+        return;
+      }
+      if (ev.target.closest('#revBitableInitBtn')) {
+        reviewBusyAction = true;
+        renderReviewPanel();
+        try {
+          if(!confirm('即将在飞书创建多维表格并同步归档，是否继续？'))return;
+          const initRes = await apiPost('/api/potential-raise/bitable/sync', { action: 'init' });
+          if (!initRes.ok) {
+            toast(`建表失败：${initRes.data?.error || initRes.status}`);
+            return;
+          }
+          if(!confirm('确认向飞书多维表格写入复盘数据？'))return;
+          const syncRes = await apiPost('/api/potential-raise/bitable/sync', { action: 'sync', days: 30 });
+          toast(syncRes.ok ? `多维表格已创建并同步 ${syncRes.data?.created || 0} 条` : `建表成功但同步异常：${syncRes.data?.error || ''}`);
+          await load();
+          await loadReviewData();
+        } finally {
+          reviewBusyAction = false;
+          renderReviewPanel();
+        }
+        return;
+      }
+      if (ev.target.closest('#revBitableSyncBtn')) {
+        reviewBusyAction = true;
+        renderReviewPanel();
+        try {
+          const res = await apiPost('/api/potential-raise/bitable/sync', { action: 'sync', days: 30 });
+          toast(res.ok ? `多维表格同步完成：新增 ${res.data?.created || 0} / 更新 ${res.data?.updated || 0}` : `同步失败：${res.data?.error || res.status}`);
+        } finally {
+          reviewBusyAction = false;
+          renderReviewPanel();
+        }
+      }
+    });
+    qs('#panel-review').addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (!t) return;
+      if (t.id === 'revWinRoiInput') {
+        const v = Number(t.value);
+        if (Number.isFinite(v) && v >= 0 && v <= 5) {
+          curReviewWinRoi = v;
+          loadReviewData();
+        }
+        return;
+      }
+      if (t.id === 'revFilterDramaSel') { curReviewFilterDrama = t.value || ''; renderReviewPanel(); return; }
+      if (t.id === 'revFilterDate') { curReviewFilterDate = t.value || ''; renderReviewPanel(); return; }
+      if (t.id === 'revFilterMode') { curReviewFilterMode = t.value || 'all'; renderReviewPanel(); return; }
+      if (t.id === 'revFilterAweme') { curReviewFilterAweme = t.value || ''; renderReviewPanel(); return; }
+      if (t.id === 'revFilterState') { curReviewFilterState = t.value || ''; renderReviewPanel(); return; }
+    });
+    qs('#panel-review').addEventListener('input', (ev) => {
+      const t = ev.target;
+      if (t && t.id === 'revFilterQuery') {
+        const pos = t.selectionStart ?? String(t.value || '').length;
+        curReviewFilterQuery = t.value || '';
+        renderReviewPanel();
+        const nextInp = qs('#revFilterQuery');
+        if (nextInp) {
+          nextInp.focus();
+          try { nextInp.setSelectionRange(pos, pos); } catch {}
+        }
+      }
+    });
+
+    (async () => {
+      await load();
+      try {
+        const u = new URL(location.href);
+        if (u.searchParams.get('tab') === 'review') {
+          const dr = u.searchParams.get('drama') || '';
+          if (dr) await openDramaReview(dr);
+          else switchTab('review');
+        }
+      } catch {}
+    })();
+    setInterval(load, 15000);
+  })();
+  </script>
+</body>
+</html>

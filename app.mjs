@@ -1,0 +1,184 @@
+import http from 'node:http'
+import fs from 'node:fs'
+import {join,resolve} from 'node:path'
+import {spawn} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import * as sql from './kernel/db/index.mjs'
+import {gunzipSync} from 'node:zlib'
+// EMBEDDED_UI
+const ui=Object.freeze(JSON.parse(gunzipSync(Buffer.from('__EMBEDDED_UI_BASE64__','base64')).toString('utf8')))
+const root=import.meta.dirname
+process.chdir(root)
+const host='127.0.0.1', port=19971, origin='http://'+host+':'+port, prefix='/api/potential-raise/', key='/'+randomBytes(24).toString('hex')
+const file='config/potential-raise.json', py=resolve('runtime/python.exe'), dir=resolve('lines/03-roi3-global')
+const browser=[process.env.PROGRAMFILES,process.env['ProgramFiles(x86)'],process.env.LOCALAPPDATA].filter(Boolean).flatMap(x=>['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].map(y=>join(x,y))).find(x=>fs.existsSync(x))
+Object.assign(process.env,{RAISE_BROWSER:browser||'missing.exe',PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8',NO_PROXY:'127.0.0.1,localhost',LARKSUITE_CLI_NO_UPDATE_NOTIFIER:'1'})
+const defaults={"schemaVersion": 1, "enabled": true, "ebpId": "", "oeCdpPort": 19223, "nodjCdpPort": 19222, "ownerNoteKeyword": "", "enableUniversalLine": true, "enableNormalLine": true, "universalRouteName": "accountAdBiddingUniverseProductAccountSmart", "normalRouteName": "accountAdBiddingSuperiorAccountSmart", "minAccountCost": 0.0, "minMaterialMetricPerAccount": 100.0, "potentialDayThreshold": 2000.0, "potential1hDeltaThreshold": 500.0, "orgDramaTopK": 5, "raiseBudget": 128888.0, "raiseHours": 3.0, "raiseIntensitySwitch": "OFF", "exploreRaiseBudget": 1000.0, "exploreRaiseHours": 3.0, "existingTaskPolicy": "keep_and_coexist", "stopExistingTasksOnCreate": false, "dramaCooldownMinutes": 60, "cardExpireMinutes": 30, "manualScanCooldownSec": 90, "loginAlertRepeatMinutes": 30, "cardReceiveId": "", "cardReceiveIdType": "chat_id", "cardDispatchMode": "digest", "digestLowRoiFoldThreshold": 0.6, "consoleBaseUrl": "http://127.0.0.1:19971", "archiveAutoFinalizeIntervalMin": 60, "bitableEnabled": false, "bitableAppToken": "", "bitableTableId": "", "bitableUrl": "", "bitableAutoSync": false, "bitableSyncIdentity": "user"}
+let recovered=false
+function cfg(){
+ try {
+  if(!fs.existsSync(file)){
+   fs.mkdirSync('config',{recursive:true})
+   fs.writeFileSync(file,JSON.stringify(defaults,null,2),{flag:'wx'})
+   recovered=true
+  }
+  const c=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))
+  if(!c||typeof c!=='object'||Array.isArray(c))throw new SyntaxError()
+  return {...defaults,...c}
+ }catch(e){
+  if(e instanceof SyntaxError)fail('配置格式异常，原文件已保留。请备份 config 下的 potential-raise.json 后修复或重命名，再刷新。')
+  fail('无法读写配置，请完整解压到可写目录后重试（'+e.code+'）')
+ }
+}
+function update(v){fs.writeFileSync(file+'.tmp',JSON.stringify({...cfg(),...v},null,2));fs.renameSync(file+'.tmp',file)}
+function fail(s){throw new Error(s)}
+function reply(res,v,status=200,type='application/json'){res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"});res.end(typeof v==='string'?v:JSON.stringify(v))}
+async function body(r){let s='';r.setEncoding('utf8');for await(const part of r){s+=part;if(s.length>8e6)fail('请求过大')}return JSON.parse(s||'{}')}
+function start(handler,p){return new Promise((ok,no)=>{const srv=http.createServer(async(r,res)=>{try{await handler(r,res,new URL(r.url,origin))}catch(e){reply(res,{ok:false,error:e.message},400)}});srv.on('error',no);srv.listen(p,host,()=>ok(srv))})}
+let board,db,ready=false,ws,link='未开启',busy='',timer,job='未启用',cli='未开始',cliBusy=false
+const core=await start(async(r,res,u)=>{
+ if(!u.pathname.startsWith(key+prefix+'archive')||r.headers.origin)fail('无权访问')
+ const a=u.pathname.slice((key+prefix+'archive').length),q=Object.fromEntries(u.searchParams)
+ for(const k of ['days','limit','winRoiThreshold'])if(k in q)q[k]=Number(q[k])
+ if(r.method==='GET'){
+  if(a==='/stats')return reply(res,{ok:true,...sql.getRaiseArchiveStats(db,q)})
+  if(a!==''&&a!=='/pending-finalize')fail('未知查询')
+  const tasks=a?sql.listPendingFinalizeRaiseTasks(db,q):sql.listRaiseTaskArchive(db,q)
+  return reply(res,{ok:true,count:tasks.length,tasks})
+ }
+ const b=await body(r)
+ if(a==='/upsert')return reply(res,{ok:true,...sql.upsertRaiseTaskArchive(db,b.tasks)})
+ if(a==='/mark-bitable')return reply(res,{ok:true,...sql.markRaiseArchiveBitableSynced(db,b.updates)})
+ fail('未知操作')
+},0)
+process.env.DRAMA_OS_CORE_URL='http://'+host+':'+core.address().port+key
+board=await import('./console/potential-raise-board.mjs')
+function vault(op,b={}){return new Promise((ok,no)=>{
+ const c=spawn(py,['-B','-X','utf8','-m','vault',op],{cwd:dir,windowsHide:true,timeout:115000})
+ let s='';c.stdout.on('data',v=>s+=v);c.stderr.resume();c.stdin.on('error',()=>{});c.stdin.end(JSON.stringify(b))
+ c.on('error',no);c.on('close',()=>{try{const v=JSON.parse(s);if(!v.ok)fail(v.error);ok(v)}catch(e){no(new Error(s?e.message:'授权组件无法启动，请检查解压目录'))}})
+})}
+async function pages(p){try{return await (await fetch('http://127.0.0.1:'+p+'/json/list',{signal:AbortSignal.timeout(1500)})).json()}catch{return []}}
+async function login(kind){
+ if(!browser)fail('请先安装 Chrome 或 Edge')
+ const oe=kind==='oe',p=oe?19223:19222
+ const id=oe?cfg().ebpId:''
+ const url=oe?(!id?'https://business.oceanengine.com/':'https://business.oceanengine.com/ebp/account-manage/smart/ad/bidding/universe/product?ebpid='+id):'https://nodj.youmanvideo.com/#/index/ocean-module/ocean-project-management/roi3-project'
+ const c=spawn(browser,['--user-data-dir='+resolve('data/'+kind+'-profile'),'--remote-debugging-port='+p,'--no-first-run','--no-default-browser-check','--new-window',url],{detached:true,stdio:'ignore'})
+ await new Promise((ok,no)=>{c.once('spawn',ok);c.once('error',()=>no(new Error('无法启动浏览器，请检查 Chrome 或 Edge 是否可用。')))})
+ c.unref()
+ return {message:'已请求打开专用窗口，请完成登录并保留窗口，再刷新状态。'}
+}
+function stopWS(){if(ws)ws.kill();ws=null;link='未开启'}
+async function listen(retry){
+ if(ws)fail('监听已启动')
+ const v=await vault('info')
+ if(!v.operator||!v.secret||!cfg().cardReceiveId)fail('请先保存机器人、群与确认人')
+ await vault('testBot')
+ link='连接中'
+ const c=ws=spawn(py,['-B','-X','utf8','-u','-m','listener',...(retry===true?['--retry']:[])],{cwd:dir,windowsHide:true})
+ c.stderr.resume();c.stdout.on('data',v=>{if(ws===c){if(v.includes('KIT_CONNECTED'))link='已连接';if(v.includes('KIT_DISCONNECTED'))link='重连中'}})
+ c.on('close',()=>{if(ws===c){ws=null;link='连接已断开，请检查飞书应用与网络'}})
+ return {message:'监听启动中，请刷新核对连接状态'}
+}
+async function execute(path,b){
+ if(busy)fail('正在执行 '+busy+'，请稍后再试')
+ busy=path
+ try{
+  if(path!=='config'&&!path.startsWith('bitable/')&&!path.startsWith('archive/')&&b.action!=='cancel'){
+   if(!cfg().ownerNoteKeyword||!cfg().ebpId||!(await vault('info')).token)fail('请在登录引导保存组织、负责人和巨量 Token')
+  }
+  if((path==='scan'&&b.live||path==='manual/dispatch'&&(b.dispatchMode||'card')==='card')&&link!=='已连接')fail('请先启动飞书卡片监听，确认已连接')
+  if(path==='config'){
+   cfg()
+   delete b.consoleBaseUrl
+   if(Object.hasOwn(b,'bitableUrl')){
+    b.bitableEnabled=!!b.bitableUrl
+    if(!b.bitableUrl){b.bitableAppToken='';b.bitableTableId='';b.bitableAutoSync=false}
+   }
+   if(b.bitableUrl&&!/^https:\/\/[\w.-]+\.feishu\.cn\//.test(b.bitableUrl))fail('请使用飞书多维表格链接')
+  }
+  const out=await board.handlePotentialRaiseWrite(prefix+path,b,'live',{timeoutMs:900000})
+  if(out.body.ok===false&&out.status===200){out.status=409;out.body.error||=out.body.toast?.content||'操作没有完成，请核对记录'}
+  if(path==='scan'&&out.body.result){
+   const a=out.body.result
+   if(a.universal_source==='error'||a.normal_source==='degraded'||a.ok===false||a.scan_errors_count>0||a.sent_cards?.some(v=>v.send?.ok===false)||[a.universal_source,a.normal_source].some(x=>x?.includes("fallback")))return {status:502,body:{...out.body,ok:false,error:(a.warnings||[]).join(' / ')||'扫描或发卡不完整，请检查登录及权限'}}
+  }
+  return out
+ }finally{busy=''}
+}
+async function setup(b){
+ const a=b.op
+ if(a==='info'){
+  const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
+  const ids=new Set()
+  for(const page of oe){
+   try{
+    const u=new URL(page.url)
+    if(u.origin!=='https://business.oceanengine.com')continue
+    const id=u.searchParams.get('ebpid')||u.searchParams.get('ebpId')
+    if(/^\d{5,30}$/.test(id))ids.add(id)
+   }catch{}
+  }
+  return {...v,recovered,detectedId:ids.size===1?[...ids][0]:'',ebpId:c.ebpId,ownerNoteKeyword:c.ownerNoteKeyword,cardReceiveId:c.cardReceiveId,link,job,cli,busy,browser:browser?.split('\\').pop()||'未检测到',oe:oe.some(p=>p.url?.startsWith('https://business.oceanengine.com/ebp/')),nodj:nd.some(p=>p.url?.startsWith('https://nodj.youmanvideo.com/'))}
+ }
+ if(a==='exchange'){
+  if(ws||timer||busy)fail('请先停止监听及定时扫描')
+  if(!/^\d+$/.test(b.oeApp)||!b.code||!b.oeSecret)fail('请填写巨量应用 ID、Secret 和授权码')
+  return vault(a,b)
+ }
+ if(a==='save'){
+  if(ws||timer||busy)fail('请先停止监听和定时扫描，等待当前操作完成')
+  for(const [k,re] of Object.entries({ebpId:/^\d{5,30}$/,cardReceiveId:/^oc_[a-zA-Z0-9_-]+$/,operator:/^ou_[a-zA-Z0-9_-]+$/,appId:/^cli_[a-zA-Z0-9_-]+$/}))if(b[k]&&!re.test(b[k]))fail('请检查 '+k+' 的格式')
+  if(b.ownerNoteKeyword&&b.ownerNoteKeyword.length>80)fail('负责人关键词过长')
+  const old=cfg()
+  if(['ownerNoteKeyword','ebpId'].some(k=>old[k]&&b[k]&&old[k]!==b[k])&&fs.existsSync('data/runtime/potential_raise/latest.json'))fail('已有扫描数据，更换负责人或组织请另解压一份，避免混用历史记录。')
+  await vault(a,b)
+  const v={};for(const k of ['cardReceiveId','ebpId','ownerNoteKeyword'])if(b[k])v[k]=b[k]
+  if(v.ownerNoteKeyword!==undefined||v.ebpId!==undefined)fs.rmSync("data/runtime/potential_raise/nodj_auth_cache.bin",{force:true})
+  update(v);recovered=false;return {message:'已保存到本机。点击对应的验证按钮检查授权。'}
+ }
+ if(['testBot','testNodj','testToken','profile'].includes(a))return vault(a)
+ if(a==='oe'||a==='nodj')return login(a)
+ if(a==='listen')return listen(b.retry)
+ if(a==='disconnect'){if(timer)fail('请先停用定时扫描');stopWS();return {message:'已停止监听'}}
+ if(a==='lark'){
+  if(cliBusy)fail('正在授权中')
+  const c=spawn(resolve('runtime/lark-cli.exe'),['--profile','raise-kit','auth','login','--domain','base'],{stdio:'inherit',windowsHide:false})
+  cliBusy=true;cli='请按终端或浏览器提示操作';c.on('close',n=>{cliBusy=false;cli=n?'授权未完成':'本次登录成功'})
+  return {message:cli}
+ }
+ if(a==='schedule'){
+  if(link!=='已连接')fail('请先连接飞书')
+  const mins=Number(b.mins);if(!(mins>=5&&mins<=1440))fail('间隔应为 5 至 1440 分钟')
+  clearInterval(timer);job='每 '+mins+' 分钟扫描并发卡'
+  timer=setInterval(async()=>{try{if(!cfg().enabled)fail('扫描配置已停用');const out=await execute('scan',{confirmed:true,live:true});job=new Date().toLocaleString()+' '+(out.body.ok?'扫描完成':out.body.error)}catch(e){job=e.message}},mins*60000)
+  return {message:job}
+ }
+ if(a==='stop'){clearInterval(timer);timer=null;job='未启用';return {message:'定时扫描已停止'}}
+ if(a==='push')return (await execute('scan',{confirmed:true,live:true})).body
+ if(a==='exit'){if(busy||cliBusy)fail('有操作正在执行');stopWS();setTimeout(()=>process.exit(),350);return {message:'已退出，可以关闭页面'}}
+ fail('未知操作')
+}
+const web=await start(async(r,res,u)=>{
+ if(r.headers.host!==host+':'+port||!ready)fail('服务未就绪')
+ const path=u.pathname.replace(/^\/p\/potential-raise\/api\//,'/api/')
+ if(r.method==='GET'){
+  const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
+  if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:'1.0 RC7'})
+  if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
+  if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
+ }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){
+  const b=await body(r)
+  if(path==='/setup')return reply(res,{ok:true,...await setup(b)})
+  if(path.startsWith(prefix)){const result=await execute(path.slice(prefix.length),b);return reply(res,result.body,result.status)}
+ }
+ reply(res,{ok:false,error:'请使用本机引导页'},403)
+},port)
+db=sql.initDatabase(resolve('data/raise.sqlite')).db
+ready=true
+console.log('潜力起量  |  '+origin+'  请保留此窗口，退出请使用引导页。')
+if(!process.argv.includes('--test'))spawn('rundll32.exe',['url.dll,FileProtocolHandler',origin],{windowsHide:true})
+process.on('SIGINT',()=>{stopWS();process.exit()})
+
