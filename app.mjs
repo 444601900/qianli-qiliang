@@ -4,9 +4,9 @@ import {join,resolve} from 'node:path'
 import {spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import * as sql from './kernel/db/index.mjs'
-import {gunzipSync} from 'node:zlib'
-// EMBEDDED_UI
-const ui=Object.freeze(JSON.parse(gunzipSync(Buffer.from('__EMBEDDED_UI_BASE64__','base64')).toString('utf8')))
+import {update,startChecks,status as updateStatus} from './launcher/bootstrap.mjs'
+const ui=Object.fromEntries(['guide.html','potential-raise.html','subpage.js','subpage.css','v2-theme.css']
+  .map(name=>[name,fs.readFileSync(join(import.meta.dirname,'console/public',name),'utf8')]))
 const root=import.meta.dirname
 process.chdir(root)
 const host='127.0.0.1', port=19971, origin='http://'+host+':'+port, prefix='/api/potential-raise/', key='/'+randomBytes(24).toString('hex')
@@ -109,6 +109,7 @@ async function execute(path,b){
 }
 async function setup(b){
  const a=b.op
+ if(['updateInfo','updateCheck','updateOff'].includes(a))return update(a,a==='updateCheck'?b.githubToken:'')
  if(a==='info'){
   const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
   const ids=new Set()
@@ -166,7 +167,7 @@ const web=await start(async(r,res,u)=>{
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:'1.0 RC7'})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){
@@ -178,7 +179,10 @@ const web=await start(async(r,res,u)=>{
 },port)
 db=sql.initDatabase(resolve('data/raise.sqlite')).db
 ready=true
+process.send?.('ready')
+startChecks()
 console.log('潜力起量  |  '+origin+'  请保留此窗口，退出请使用引导页。')
 if(!process.argv.includes('--test'))spawn('rundll32.exe',['url.dll,FileProtocolHandler',origin],{windowsHide:true})
+process.on('disconnect',()=>{stopWS();process.exit()})
 process.on('SIGINT',()=>{stopWS();process.exit()})
 

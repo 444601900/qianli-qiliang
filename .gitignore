@@ -21,3 +21,10 @@
 /dist/
 /runtime/
 /vendor/
+!/launcher/*.mjs
+!/launcher/protect.py
+!/launcher/public.pem
+!/release.mjs
+!/channel.json
+!/tests/update.mjs
+!/module.json
