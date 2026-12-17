@@ -228,6 +228,87 @@ def _call_oe_api_get(
     return api_get_fn(path, params, token)
 
 
+_EBP_MAT_NAME_CACHE: dict[str, tuple[str, str]] = {}
+
+
+def fetch_ebp_material_names(
+    material_ids: list[str],
+    token: str,
+    *,
+    ebp_id: str = "",
+    api_get_fn: Callable[..., dict[str, Any]] = oe_api_get,
+    batch_size: int = 50,
+) -> dict[str, tuple[str, str]]:
+    """Batch-resolve material_id -> (material_name, create_time) via official OceanEngine EBP material list API."""
+    tok = str(token or "").strip()
+    clean_ids: list[str] = []
+    seen_id: set[str] = set()
+    for raw in (material_ids or []):
+        s = str(raw or "").strip()
+        if s.isdigit() and s not in seen_id:
+            seen_id.add(s)
+            clean_ids.append(s)
+    if not tok or not clean_ids:
+        return {}
+
+    use_cache = api_get_fn is oe_api_get
+    out: dict[str, tuple[str, str]] = {}
+    to_query: list[str] = []
+    for mid in clean_ids:
+        if use_cache and mid in _EBP_MAT_NAME_CACHE:
+            out[mid] = _EBP_MAT_NAME_CACHE[mid]
+        else:
+            to_query.append(mid)
+    if not to_query:
+        return out
+
+    eff_ebp = str(ebp_id or "").strip()
+    if not eff_ebp:
+        try:
+            eff_ebp = str(cfg.load_live_config().get("ebpId") or cfg.DEFAULTS.get("ebpId") or "").strip()
+        except Exception:
+            eff_ebp = ""
+    if not eff_ebp:
+        return out
+
+    step = max(1, min(100, int(batch_size or 50)))
+    for i in range(0, len(to_query), step):
+        chunk = to_query[i:i + step]
+        try:
+            payload = _call_oe_api_get(
+                api_get_fn,
+                "/open_api/v3.0/tools/ebp/material/list/",
+                {
+                    "account_id": eff_ebp,
+                    "account_type": "EBP",
+                    "filtering": json.dumps({"material_ids": [int(x) for x in chunk]}),
+                    "page": 1,
+                    "page_size": len(chunk),
+                },
+                tok,
+                attempts=2,
+            )
+        except Exception:
+            continue
+        if int(payload.get("code") or 0) != 0:
+            continue
+        d = payload.get("data") or {}
+        inner = d.get("data") if isinstance(d.get("data"), dict) else d
+        rows = inner.get("videos") or inner.get("list") or []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            mid = str(row.get("material_id") or "").strip()
+            mname = str(row.get("material_name") or row.get("filename") or row.get("title") or "").strip()
+            ctime = str(row.get("create_time") or "").strip()
+            if mid and mname:
+                pair = (mname, ctime)
+                out[mid] = pair
+                if use_cache:
+                    _EBP_MAT_NAME_CACHE[mid] = pair
+    return out
+
+
 def fetch_project_video_materials(
     advertiser_id: str,
     project_id: str,
@@ -287,6 +368,22 @@ def fetch_project_video_materials(
         page_info = data.get("page_info") or {}
         if not vlist or page >= int(page_info.get("total_page") or 1):
             break
+
+    missing_ids = [
+        str(m.get("material_id") or "").strip()
+        for m in out
+        if not str(m.get("material_name") or "").strip() and str(m.get("material_id") or "").strip().isdigit()
+    ]
+    if missing_ids and token:
+        ebp_map = fetch_ebp_material_names(missing_ids, token, api_get_fn=api_get_fn)
+        if ebp_map:
+            for item in out:
+                if not str(item.get("material_name") or "").strip():
+                    item_mid = str(item.get("material_id") or "").strip()
+                    if item_mid in ebp_map:
+                        item["material_name"] = ebp_map[item_mid][0]
+                        if not item.get("create_time") and ebp_map[item_mid][1]:
+                            item["create_time"] = ebp_map[item_mid][1]
 
     need_names = bool(out) and any(not str(m.get("material_name") or "").strip() for m in out)
     if (not out or need_names) and (nodj_headers or nodj_post_fn is not None):

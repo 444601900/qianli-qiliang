@@ -5,6 +5,7 @@
   "oeCdpPort": 19223,
   "nodjCdpPort": 19222,
   "ownerNoteKeyword": "",
+  "awemePresets": [],
   "enableUniversalLine": true,
   "enableNormalLine": true,
   "universalRouteName": "accountAdBiddingUniverseProductAccountSmart",

@@ -480,6 +480,7 @@
         <div class="pr-cfg-item"><label>放量探索默认时长（小时）</label><input class="pr-input" type="number" min="3" step="0.5" id="cfgExploreHours" /></div>
         <div class="pr-cfg-item"><label>飞书发卡模式</label><select class="pr-select" id="cfgDispatchMode"><option value="digest">每轮 1 张汇总总览卡（防刷屏）</option><option value="per_drama">逐剧独立表单卡</option></select></div>
         <div class="pr-cfg-item"><label>汇总卡低 ROI 折叠阈值</label><input class="pr-input" type="number" min="0" max="5" step="0.05" id="cfgLowRoiFold" /></div>
+        <div class="pr-cfg-item" style="grid-column:span 2"><label>常用抖音号（逗号分隔，留空则自动从扫描与历史任务中识别）</label><input class="pr-input" id="cfgAwemePresets" placeholder="如：账号A, 账号B, 账号C" /></div>
         <div class="pr-cfg-item" style="grid-column:span 2"><label>飞书多维表格链接或 AppToken（可点下方一键自动建表）</label><input class="pr-input" id="cfgBitableUrl" placeholder="粘贴飞书多维表格 URL（如 https://feishu.cn/base/xxx?table=tblxxx）" /></div>
       </div>
       <div class="pr-cfg-ft">
@@ -558,18 +559,26 @@
               <datalist id="manDramaList"></datalist>
             </div>
             <div>
-              <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">抖音号选择（不选或点「全部」表示不限抖音号）</label>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+                <label style="font-size:11.5px;color:var(--pr-mut);margin:0">抖音号选择（不选或点「全部」表示不限抖音号）</label>
+                <button type="button" class="pr-preset-btn" id="manAwemeManageBtn" style="font-size:11px;padding:2px 8px">自定义常用抖音号</button>
+              </div>
               <div class="pr-aweme-chips" id="manAwemeChips">
                 <button type="button" class="pr-preset-btn" id="manAwemeAllBtn">全部抖音号</button>
-                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_0__" /> __RC7_LOCAL_0__</label>
-                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_1__" /> __RC7_LOCAL_1__</label>
-                <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="__RC7_LOCAL_2__" /> __RC7_LOCAL_2__</label>
+              </div>
+              <div id="manAwemeEditor" style="display:none;margin-top:6px;padding:8px 10px;border:1px solid var(--pr-line);border-radius:8px;background:var(--pr-surf2)">
+                <div style="font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">填写常用抖音号（逗号、顿号或换行分隔，保存后长期显示在上方供一键勾选）：</div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input class="pr-input" id="manAwemePresetsInput" placeholder="如：账号A, 账号B, 账号C" style="flex:1" />
+                  <button type="button" class="pr-btn primary" id="manAwemePresetsSaveBtn" style="height:30px;padding:0 10px;font-size:12px">保存</button>
+                  <button type="button" class="pr-btn" id="manAwemePresetsCancelBtn" style="height:30px;padding:0 10px;font-size:12px">取消</button>
+                </div>
               </div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
               <div>
                 <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">补充抖音号关键词（逗号分隔，可选）</label>
-                <input class="pr-input" id="manAwemeCustom" placeholder="如：__RC7_LOCAL_3__" />
+                <input class="pr-input" id="manAwemeCustom" placeholder="多个抖音号用逗号分隔，如：账号A, 账号B" />
               </div>
               <div>
                 <label style="display:block;font-size:11.5px;color:var(--pr-mut);margin-bottom:4px">主体关键词过滤（可选）</label>
@@ -859,11 +868,13 @@
         if (qs('#cfgDispatchMode')) qs('#cfgDispatchMode').value = cfg.cardDispatchMode || 'digest';
         if (qs('#cfgLowRoiFold')) qs('#cfgLowRoiFold').value = cfg.digestLowRoiFoldThreshold ?? 0.6;
         if (qs('#cfgBitableUrl')) qs('#cfgBitableUrl').value = cfg.bitableUrl || cfg.bitableAppToken || '';
+        if (qs('#cfgAwemePresets')) qs('#cfgAwemePresets').value = (Array.isArray(cfg.awemePresets) ? cfg.awemePresets : []).join(', ');
         qs('#cfgUnivOn').checked = cfg.enableUniversalLine !== false;
         qs('#cfgNormOn').checked = cfg.enableNormalLine !== false;
         if (qs('#cfgBitableAuto')) qs('#cfgBitableAuto').checked = Boolean(cfg.bitableAutoSync);
       }
 
+      renderManualAwemeChips();
       renderPending();
       renderActiveTasks();
       renderReviewPanel();
@@ -1630,6 +1641,18 @@
       }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--pr-mut);padding:28px">暂无历史起量记录</td></tr>';
     }
 
+    function renderManualAwemeChips() {
+      const wrap = qs('#manAwemeChips');
+      if (!wrap) return;
+      const prevChecked = new Set(qsa('.js-man-aweme:checked').map((c) => c.value));
+      const list = Array.isArray(snap?.awemePresets) ? snap.awemePresets : [];
+      const chipsHtml = list.map((aw) => `
+        <label class="pr-chip-chk"><input type="checkbox" class="js-man-aweme" value="${esc(aw)}" ${prevChecked.has(aw) ? 'checked' : ''} /> ${esc(aw)}</label>
+      `).join('');
+      const emptyTip = list.length ? '' : '<span style="font-size:11.5px;color:var(--pr-mut)">暂无预设，点右上角「自定义常用抖音号」添加，或扫描后自动识别</span>';
+      wrap.innerHTML = `<button type="button" class="pr-preset-btn" id="manAwemeAllBtn">全部抖音号</button>${chipsHtml}${emptyTip}`;
+    }
+
     async function load() {
       snap = await apiGet('/api/potential-raise/status');
       renderAll();
@@ -2134,10 +2157,44 @@
       switchTab('manual');
       qs('#manDrama').focus();
     });
-    qs('#manAwemeAllBtn').addEventListener('click', () => {
+    qs('#manAwemeChips')?.addEventListener('click', (ev) => {
+      if (!ev.target.closest('#manAwemeAllBtn')) return;
       qsa('.js-man-aweme').forEach((c) => { c.checked = false; });
       qs('#manAwemeCustom').value = '';
       toast('已切换为全部抖音号');
+    });
+    qs('#manAwemeManageBtn')?.addEventListener('click', () => {
+      const ed = qs('#manAwemeEditor');
+      if (!ed) return;
+      const open = ed.style.display === 'none';
+      ed.style.display = open ? '' : 'none';
+      if (open) {
+        const cur = snap?.configuredAwemePresets || snap?.config?.awemePresets || [];
+        qs('#manAwemePresetsInput').value = (Array.isArray(cur) ? cur : []).join(', ');
+        qs('#manAwemePresetsInput').focus();
+      }
+    });
+    qs('#manAwemePresetsCancelBtn')?.addEventListener('click', () => {
+      const ed = qs('#manAwemeEditor');
+      if (ed) ed.style.display = 'none';
+    });
+    qs('#manAwemePresetsSaveBtn')?.addEventListener('click', async () => {
+      const btn = qs('#manAwemePresetsSaveBtn');
+      const raw = qs('#manAwemePresetsInput')?.value || '';
+      btn.disabled = true;
+      try {
+        const res = await apiPost('/api/potential-raise/config', { awemePresets: raw });
+        if (res.ok) {
+          toast('常用抖音号已保存');
+          const ed = qs('#manAwemeEditor');
+          if (ed) ed.style.display = 'none';
+          await load();
+        } else {
+          toast(`保存失败：${res.data?.error || res.status}`);
+        }
+      } finally {
+        btn.disabled = false;
+      }
     });
     function updateManualPolicyHint() {
       const policy = qs('#manExistingPolicy').value || 'keep_and_coexist';
@@ -2275,6 +2332,7 @@
         cardDispatchMode: qs('#cfgDispatchMode')?.value || 'digest',
         digestLowRoiFoldThreshold: Number(qs('#cfgLowRoiFold')?.value ?? 0.6),
         bitableUrl: qs('#cfgBitableUrl')?.value || '',
+        awemePresets: qs('#cfgAwemePresets')?.value || '',
         enableUniversalLine: qs('#cfgUnivOn').checked,
         enableNormalLine: qs('#cfgNormOn').checked,
         bitableAutoSync: Boolean(qs('#cfgBitableAuto')?.checked),

@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "oeCdpPort": 19223,
     "nodjCdpPort": 19222,
     "ownerNoteKeyword": "",
+    "awemePresets": [],
     "enableUniversalLine": True,
     "enableNormalLine": True,
     "universalRouteName": "accountAdBiddingUniverseProductAccountSmart",
@@ -120,4 +121,13 @@ def load_live_config(config_path: Path | None = None) -> dict[str, Any]:
         except Exception:
             pass
     out["raiseIntensityLabel"] = "开启" if str(out.get("raiseIntensitySwitch", "OFF")).upper() == "ON" else "关闭"
+    raw_awemes = out.get("awemePresets")
+    if isinstance(raw_awemes, str):
+        import re as _re
+        aw_list = [x.strip() for x in _re.split(r"[,，、\r\n]+", raw_awemes) if x.strip()]
+    elif isinstance(raw_awemes, list):
+        aw_list = [str(x or "").strip() for x in raw_awemes if str(x or "").strip()]
+    else:
+        aw_list = []
+    out["awemePresets"] = list(dict.fromkeys(x for x in aw_list if ("__RC7_" + "LOCAL_") not in x))[:50]
     return out

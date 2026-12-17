@@ -16,6 +16,7 @@ const DEFAULT_CONFIG = {
   oeCdpPort: 19223,
   nodjCdpPort: 19222,
   ownerNoteKeyword: '',
+  awemePresets: [],
   enableUniversalLine: true,
   enableNormalLine: true,
   universalRouteName: 'accountAdBiddingUniverseProductAccountSmart',
@@ -113,10 +114,28 @@ function readJsonlTail(filePath, limit = 50) {
   }
 }
 
+export function normalizeAwemePresets(raw) {
+  const arr = typeof raw === 'string'
+    ? raw.split(/[,，、\r\n]+/)
+    : (Array.isArray(raw) ? raw : []);
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    const s = String(item || '').trim();
+    if (!s || s === '-' || s === '未识别' || s === '未识别抖音号' || s.includes('__RC7_' + 'LOCAL_') || seen.has(s)) continue;
+    seen.add(s);
+    out.push(s);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
 export function loadPotentialRaiseConfig(repoRoot = DEFAULT_REPO_ROOT) {
   const cfgPath = join(repoRoot, 'config', 'potential-raise.json');
   const raw = readJsonSafe(cfgPath, {});
-  return { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) };
+  const merged = { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) };
+  merged.awemePresets = normalizeAwemePresets(merged.awemePresets);
+  return merged;
 }
 
 export function savePotentialRaiseConfig(patch = {}, repoRoot = DEFAULT_REPO_ROOT) {
@@ -173,6 +192,7 @@ export function savePotentialRaiseConfig(patch = {}, repoRoot = DEFAULT_REPO_ROO
   }
   if (typeof patch.bitableAppToken === 'string') next.bitableAppToken = patch.bitableAppToken.trim();
   if (typeof patch.bitableTableId === 'string') next.bitableTableId = patch.bitableTableId.trim();
+  if (patch.awemePresets !== undefined) next.awemePresets = normalizeAwemePresets(patch.awemePresets);
 
   mkdirSync(dirname(cfgPath), { recursive: true });
   const tmp = `${cfgPath}.tmp`;
@@ -269,6 +289,21 @@ export async function readPotentialRaiseSnapshot({
     ...(latest.potential_materials || []).map((m) => String(m?.drama_name || '').trim()),
   ].filter((x) => x && x !== '未知剧目'))];
 
+  const configuredAwemes = normalizeAwemePresets(cfg.awemePresets);
+  const discoveredAwemes = [];
+  for (const b of (latest.drama_bundles || [])) {
+    for (const t of (b?.targets || [])) {
+      if (t?.aweme_name) discoveredAwemes.push(t.aweme_name);
+    }
+  }
+  for (const t of activeTasks) {
+    if (t?.aweme_name) discoveredAwemes.push(t.aweme_name);
+  }
+  for (const r of (archiveStats?.byAweme || [])) {
+    if (r?.key) discoveredAwemes.push(r.key);
+  }
+  const mergedAwemePresets = normalizeAwemePresets([...configuredAwemes, ...discoveredAwemes]);
+
   return {
     ok: true,
     at: new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' '),
@@ -283,7 +318,8 @@ export async function readPotentialRaiseSnapshot({
       inflight: manualScanInflight,
       cooldownRemainingSec: cooldownRemSec,
     },
-    awemePresets: ['__RC7_LOCAL_0__', '__RC7_LOCAL_1__', '__RC7_LOCAL_2__'],
+    awemePresets: mergedAwemePresets,
+    configuredAwemePresets: configuredAwemes,
     dramaSuggestions,
     summary: {
       lastScanAt: latest.generated_at || '',

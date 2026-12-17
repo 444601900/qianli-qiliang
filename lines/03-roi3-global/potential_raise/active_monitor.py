@@ -513,6 +513,13 @@ def _load_today_history_context(
 
 def _extract_aweme_from_project_name(project_name: str) -> str:
     s = str(project_name or "")
+    try:
+        for kw in (cfg.load_live_config().get("awemePresets") or []):
+            k = str(kw or "").strip()
+            if k and k in s:
+                return k
+    except Exception:
+        pass
     for kw in ("__RC7_LOCAL_0__", "__RC7_LOCAL_1__", "__RC7_LOCAL_2__", "__RC7_LOCAL_3__", "__RC7_LOCAL_4__"):
         if kw in s:
             return kw
