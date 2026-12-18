@@ -1,3 +1,4 @@
+import {createInterface} from 'node:readline'
 import http from 'node:http'
 import fs from 'node:fs'
 import {join,resolve} from 'node:path'
@@ -92,16 +93,60 @@ async function login(kind){
  return {message:'已请求打开专用窗口，请完成登录并保留窗口，再刷新状态。'}
 }
 function stopWS(){if(ws)ws.kill();ws=null;link='未开启'}
+let starting=false
 async function listen(retry){
- if(ws)fail('监听已启动')
- const v=await vault('info')
- if(!v.operator||!v.secret||!cfg().cardReceiveId)fail('请先保存机器人、群与确认人')
- await vault('testBot')
- link='连接中'
- const c=ws=spawn(py,['-B','-X','utf8','-u','-m','listener',...(retry===true?['--retry']:[])],{cwd:dir,windowsHide:true})
- c.stderr.resume();c.stdout.on('data',v=>{if(ws===c){if(v.includes('KIT_CONNECTED'))link='已连接';if(v.includes('KIT_DISCONNECTED'))link='重连中'}})
- c.on('close',()=>{if(ws===c){ws=null;link='连接已断开，请检查飞书应用与网络'}})
- return {message:'监听启动中，请刷新核对连接状态'}
+ if(ws||starting)fail('监听已启动或正在验证')
+ starting=true
+ link='验证机器人中'
+ try{
+  const v=await vault('info')
+  if(!v.operator||!v.secret||!cfg().cardReceiveId)fail('请先保存机器人、群与确认人')
+  await vault('testBot')
+  link='连接中'
+  const c=ws=spawn(py,['-B','-X','utf8','-u','-m','listener',...(retry===true?['--retry']:[])],{cwd:dir,windowsHide:true})
+  let detail=''
+  const timeout=setTimeout(()=>{
+    if(ws===c){
+     ws=null
+     link='首次连接超时，已停止监听。'+(detail||'请检查飞书长连接网络、代理与应用设置')
+     c.kill()
+    }
+  },45000)
+  c.stderr.resume()
+  createInterface({input:c.stdout}).on('line',line=>{
+   if(ws!==c)return
+   if(line==='KIT_CONNECTED'){clearTimeout(timeout);detail='';link='已连接'}
+   if(line==='KIT_DISCONNECTED')link='重连中'
+   const m=/^KIT_ERROR ([A-Za-z0-9_]+) (-?\d+)$/.exec(line)
+   if(m){
+    detail='飞书连接失败（'+m[1]+(m[2]==='0'?'':' '+m[2])+'），请检查长连接设置与网络'
+    link=detail+'，等待重连'
+   }
+  })
+  c.on('error',()=>{detail='无法启动监听进程，请检查内置 Python'})
+  c.on('close',code=>{
+   clearTimeout(timeout)
+   if(ws===c){ws=null;link=detail||'监听已停止（退出码 '+code+'），请检查飞书应用与网络'}
+  })
+  return {message:'监听已启动，连接状态会自动刷新'}
+ }catch(e){link='未启动 · '+e.message;throw e}
+ finally{starting=false}
+}
+async function setupTable(login){
+ if(cliBusy)fail('正在配置或授权中')
+ cliBusy=true
+ cli=login?'正在核对飞书应用':'正在检查专用配置'
+ try{
+  const v=await vault(login?'profileLogin':'profile')
+  if(!login){cliBusy=false;cli=v.message;return {message:cli}}
+  const env={...process.env}
+  if(v.configDir)env.LARKSUITE_CLI_CONFIG_DIR=v.configDir
+  const c=spawn(resolve('runtime/lark-cli.exe'),['--profile','raise-kit','auth','login','--domain','base'],{env,stdio:'inherit',windowsHide:false})
+  cli='请按终端或浏览器提示操作'
+  c.on('error',()=>{cli='无法启动飞书登录程序'})
+  c.on('close',n=>{cliBusy=false;if(cli!=='无法启动飞书登录程序')cli=n?'授权未完成，请检查终端提示':'本次登录成功'})
+  return {message:cli}
+ }catch(e){cliBusy=false;cli=e.message;throw e}
 }
 async function execute(path,b){
  if(busy)fail('正在执行 '+busy+'，请稍后再试')
@@ -132,6 +177,7 @@ async function execute(path,b){
 async function setup(b){
  const a=b.op
  if(['updateInfo','updateCheck','updateOff'].includes(a))return cloudUpdate(a,a==='updateCheck'?b.githubToken:'')
+ if(a==='feishuStatus')return {link,cli,job,cliBusy,starting}
  if(a==='info'){
   const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
   const ids=new Set()
@@ -151,7 +197,7 @@ async function setup(b){
   return vault(a,b)
  }
  if(a==='save'){
-  if(ws||timer||busy)fail('请先停止监听和定时扫描，等待当前操作完成')
+  if(ws||starting||cliBusy||timer||busy)fail('请先停止监听和定时扫描，等待当前操作完成')
   for(const [k,re] of Object.entries({ebpId:/^\d{5,30}$/,cardReceiveId:/^oc_[a-zA-Z0-9_-]+$/,operator:/^ou_[a-zA-Z0-9_-]+$/,appId:/^cli_[a-zA-Z0-9_-]+$/}))if(b[k]&&!re.test(b[k]))fail('请检查 '+k+' 的格式')
   if(b.ownerNoteKeyword&&b.ownerNoteKeyword.length>80)fail('负责人关键词过长')
   const old=cfg()
@@ -161,16 +207,11 @@ async function setup(b){
   if(v.ownerNoteKeyword!==undefined||v.ebpId!==undefined)fs.rmSync("data/runtime/potential_raise/nodj_auth_cache.bin",{force:true})
   update(v);recovered=false;return {message:'已保存到本机。点击对应的验证按钮检查授权。'}
  }
- if(['testBot','testNodj','testToken','profile'].includes(a))return vault(a)
+ if(['testBot','testNodj','testToken'].includes(a))return vault(a)
  if(a==='oe'||a==='nodj')return login(a)
  if(a==='listen')return listen(b.retry)
- if(a==='disconnect'){if(timer)fail('请先停用定时扫描');stopWS();return {message:'已停止监听'}}
- if(a==='lark'){
-  if(cliBusy)fail('正在授权中')
-  const c=spawn(resolve('runtime/lark-cli.exe'),['--profile','raise-kit','auth','login','--domain','base'],{stdio:'inherit',windowsHide:false})
-  cliBusy=true;cli='请按终端或浏览器提示操作';c.on('close',n=>{cliBusy=false;cli=n?'授权未完成':'本次登录成功'})
-  return {message:cli}
- }
+ if(a==='disconnect'){if(starting)fail('正在验证机器人，请稍后停止');if(timer)fail('请先停用定时扫描');stopWS();return {message:'已停止监听'}}
+ if(a==='profile'||a==='lark')return setupTable(a==='lark')
  if(a==='schedule'){
   if(link!=='已连接')fail('请先连接飞书')
   const mins=Number(b.mins);if(!(mins>=5&&mins<=1440))fail('间隔应为 5 至 1440 分钟')
@@ -189,7 +230,7 @@ async function handler(r,res,u){
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:process.env.RAISE_LAUNCHER_ID==='rc87'?'rc87':'legacy'})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:process.env.RAISE_LAUNCHER_ID==='rc87feishu'?'rc87feishu':'legacy'})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){

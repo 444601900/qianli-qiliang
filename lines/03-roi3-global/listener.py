@@ -27,17 +27,35 @@ def process(data):
         if out.get('card'):r['card']={'type':'raw','data':out['card']}
         return Response(r)
     except Exception:return Response({'toast':{'type':'error','content':'未确认执行，请核对群、操作者、卡片和看板记录'}})
+connected=threading.Event()
 class Client(lark.ws.Client):
     async def _connect(self):
-        await super()._connect()
-        if self._conn:print('KIT_CONNECTED',flush=True)
+        try:
+            await super()._connect()
+        except Exception as exc:
+            code=getattr(exc,'code',None)
+            print('KIT_ERROR',type(exc).__name__,code if isinstance(code,int) else 0,flush=True)
+            raise
+        if self._conn is not None:
+            connected.set()
+            print('KIT_CONNECTED',flush=True)
     async def _disconnect(self):
-        print('KIT_DISCONNECTED',flush=True)
+        if connected.is_set():
+            connected.clear()
+            print('KIT_DISCONNECTED',flush=True)
         await super()._disconnect()
 if __name__=='__main__':
     threading.Thread(target=watch,daemon=True).start()
     if '--retry' in sys.argv:
         import retry
-        threading.Thread(target=retry.loop,daemon=True).start()
+        def retry_connected():
+            import time
+            while True:
+                connected.wait()
+                time.sleep(1)
+                if connected.is_set():
+                    try:retry.tick()
+                    except Exception:pass
+        threading.Thread(target=retry_connected,daemon=True).start()
     h=lark.EventDispatcherHandler.builder('','').register_p2_card_action_trigger(handle).build()
     Client(v['appId'],v['appSecret'],event_handler=h,log_level=lark.LogLevel.ERROR).start()

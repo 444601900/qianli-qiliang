@@ -112,7 +112,8 @@ def _run_lark_cli(args: list[str], *, timeout: int = 45) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-    env = {**os.environ, "LARKSUITE_CLI_NO_UPDATE_NOTIFIER": "1"}
+    from vault import load,profile_env
+    env,_ = profile_env(load())
     proc = subprocess.run([str(cfg.REPO_ROOT / "runtime/lark-cli.exe"), "--profile", "raise-kit", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, **kwargs)
     out = str(proc.stdout or "").strip()
     idx = out.find("{")

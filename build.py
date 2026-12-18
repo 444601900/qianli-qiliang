@@ -55,7 +55,7 @@ def main():
     if hashlib.sha256(args.base.read_bytes()).hexdigest() != BASE_HASH:
         raise ValueError("Original RC7 SHA-256 mismatch")
     payload = ROOT / "build/payload.zip"
-    exe = ROOT / "dist/潜力起量-RC8.7.exe"
+    exe = ROOT / "dist/潜力起量-RC8.7-飞书修复版.exe"
     if args.base.resolve() == exe.resolve():
         raise ValueError("Keep the original RC7 outside dist")
     for path in [payload, exe]:
