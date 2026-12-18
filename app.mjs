@@ -206,16 +206,21 @@ async function execute(path,b){
   return out
  }finally{busy=''}
 }
+const releaseVersion='__RELEASE_VERSION__'
 const releaseNotes="__RELEASE_NOTES__"
 function updateDetails(state){
- let pendingNotes=''
+ let pendingNotes='',pending=state.pending
  if(state.pending){
   try{
    const pkg=decodePackage(fs.readFileSync('data/updates/pending.json'))
-   if('RC8.'+pkg.serial===state.pending&&typeof pkg.notes==='string')pendingNotes=pkg.notes
+   if(['RC8.'+pkg.serial,pkg.version].includes(state.pending)){
+    pending=pkg.version||state.pending
+    pendingNotes=pkg.notes||''
+   }
   }catch{}
  }
- return {...state,releaseNotes,pendingNotes}
+ const message=state.message==='已更新至 '+state.version?'已更新至 '+releaseVersion:state.message
+ return {...state,version:releaseVersion,pending,message,releaseNotes,pendingNotes}
 }
 async function setup(b){
  const a=b.op
@@ -278,7 +283,7 @@ async function handler(r,res,u){
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:['rc87','rc87feishu','rc88','rc89scan'].includes(process.env.RAISE_LAUNCHER_ID)?process.env.RAISE_LAUNCHER_ID:'legacy'})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:releaseVersion,launcher:['rc87','rc87feishu','rc88','rc89scan','rc891'].includes(process.env.RAISE_LAUNCHER_ID)?process.env.RAISE_LAUNCHER_ID:'legacy'})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){

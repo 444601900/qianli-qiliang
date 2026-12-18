@@ -88,9 +88,10 @@ let checking=false
 let result=process.env.RAISE_UPDATE_NOTE||''
 const current=Number(process.env.RAISE_SERIAL||1)
 export function status(){
-  const next=read(pending)?.serial
+  const pkg=read(pending)
+  const next=pkg?.serial
   return {version:label(current),configured:configured(),checking,
-    pending:next>current?label(next):'',message:result}
+    pending:next>current?(pkg.version||label(next)):'',message:result}
 }
 export async function update(op,token=''){
   await perform(op,token)
@@ -182,9 +183,9 @@ async function main(){
   let note='',child
   if(next&&next.serial>last.serial){
     try{
-      child=await boot(next,'已更新至 '+label(next.serial))
+      child=await boot(next,'已更新至 '+(next.version||label(next.serial)))
     }catch{
-      note='更新启动失败，已恢复 '+label(last.serial)
+      note='更新启动失败，已恢复 '+(last.version||label(last.serial))
       console.warn(note)
       try{write(rejected,String(next.serial))}catch{}
     }

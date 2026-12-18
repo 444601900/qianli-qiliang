@@ -4,7 +4,7 @@ Windows x64 独立版 RC8，基于 RC7。包含登录授权、双线采集、项
 
 ## 首次启用云端更新
 
-1. 确认没有正在执行的任务，退出旧程序。若旧版在 RaiseKit 目录运行，将潜力起量-RC8.8.exe 放在同一个 RaiseKit 目录。单文件模式沿用当前 Windows 用户的本地应用数据目录。之后使用 RC8 启动。
+1. 确认没有正在执行的任务，退出旧程序。若旧版在 RaiseKit 目录运行，将潜力起量-RC8.9.1.exe 放在同一个 RaiseKit 目录。单文件模式沿用当前 Windows 用户的本地应用数据目录。之后使用 RC8 启动。
 2. 在登录与授权页找到「云端更新 · RC8.8」。公开仓库可留空令牌，点击「启用并检查更新」。私有仓库需配置只读细粒度 GitHub 令牌，令牌由 Windows DPAPI 加密保存在本机。若启动器提示旧版仍在运行，请在旧版页面点击「退出程序」，保留新窗口等待接管。
 3. 每次启动后及每 6 小时自动检查，也可手动检查。下载并验证后，退出程序再启动安装。重启后按需重新开启卡片监听和定时扫描。关闭更新会清除本机更新令牌和待安装文件，已安装版本保留。
 
@@ -16,6 +16,10 @@ RC8.8 飞书修复版先在第 03 步保存应用、群与确认人。监听状�
 
 第 04 步「创建或复用配置」只准备 CLI 配置。相同应用已有 raise-kit 时复用，新配置使用按应用隔离的本地目录，不覆盖其他应用。个人身份再登录多维表格。实际建表在看板的复盘表设置中进行。
 
+## 版本号与发布序号
+
+以 version.json 为准。version 是显示版本和 GitHub 标签，serial 是签名包的递增整数。RC8.9.1 对应 10，后续若直接发布 RC8.10 则用 11。每次同步修改 version.json 和 CHANGELOG.md，保持版本名唯一，构建与发布共用这两个文件。旧客户端重启前可能按序号显示待安装版本。
+
 ## 每版更新说明
 
 每次发布前在 CHANGELOG.md 顶部新增对应版本的二级标题（如 ## RC8.8），用短横线逐条写清用户可见的改动、兼容性和升级步骤，保留历史记录。提交后构建并核对内容。发布脚本要求本版说明非空，将其写入签名包并创建同名 GitHub 预发布。若推送成功但创建预发布失败，仅补建对应发布页，不重复签名或增加序号。
@@ -25,7 +29,7 @@ RC8.8 飞书修复版先在第 03 步保存应用、群与确认人。监听状�
 仅在原发布电脑、原 Windows 用户下操作。使用 Node.js 24、Python 3.10+、Git 和有推送权的 GitHub 登录。在 main 审查、测试并提交模块源码，保持工作区干净。运行下列命令发布下一个版本，数字必须大于当前 channel.json 中的 serial。
 
 ~~~powershell
-$next = [int](Get-Content -Raw channel.json | ConvertFrom-Json).serial + 1
+$next = [int](Get-Content -Raw version.json | ConvertFrom-Json).serial
 node release.mjs $next --push
 ~~~
 
@@ -33,7 +37,7 @@ node release.mjs $next --push
 
 ## 本地构建与测试
 
-当前 EXE 内置 RC8.8。重新打包其他正式版本时，先核对 build.py 的 serial 和输出文件名。客户端只安装序号更高的签名包。更改 launcher 目录后需分发新 EXE。
+打包前核对 version.json。客户端只安装序号更高的签名包。更改 launcher 目录后需分发新 EXE。
 
 Windows 需要 .NET Framework 4.x 64 位 C# 编译器、Python 3.10+ 和原始 RC7 单文件包。
 

@@ -11,6 +11,10 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 BASE_HASH = "7ffca4bd897d6043de1a0f4357a8d9b0338c0c9a772cf4914015383bf472c066"
+VERSION = json.loads((ROOT / "version.json").read_text("utf8"))
+TAG = VERSION["version"]
+if not re.fullmatch(r"RC8[.][0-9]+(?:[.][0-9]+)?", TAG) or type(VERSION["serial"]) is not int:
+    raise ValueError("Invalid version.json")
 MODULE = "lines/03-roi3-global/potential_raise/"
 
 
@@ -30,14 +34,16 @@ def pack(base, output):
     terms = local_terms(base)
 
     files = {name: (ROOT / name).read_text('utf8') for name in json.loads((ROOT / "module.json").read_text())}
-    serial = 9
+    serial = VERSION["serial"]
     log = (ROOT / 'CHANGELOG.md').read_text('utf8')
-    section = log.split(f'## RC8.{serial}\n')
+    section = log.split(f'## {TAG}\n')
     if len(section) != 2 or not section[1].strip().startswith('- '):
         raise ValueError('Missing release notes')
     notes = section[1].split('\n## ')[0].strip()
     files['app.mjs'] = files['app.mjs'].replace('"__RELEASE_NOTES__"', json.dumps(notes, ensure_ascii=False))
-    base_data = dict(format=1, serial=serial, files=files, terms=terms)
+    for name in ("app.mjs", "console/public/guide.html"):
+        files[name] = files[name].replace("__RELEASE_VERSION__", TAG)
+    base_data = dict(format=1, version=TAG, serial=serial, files=files, terms=terms)
     resources = {"launcher/base.json": json.dumps(base_data, ensure_ascii=False).encode()}
     for file in ["bootstrap.mjs", "protect.py", "public.pem"]:
         resources["launcher/" + file] = (ROOT / "launcher" / file).read_bytes()
@@ -62,7 +68,7 @@ def main():
     if hashlib.sha256(args.base.read_bytes()).hexdigest() != BASE_HASH:
         raise ValueError("Original RC7 SHA-256 mismatch")
     payload = ROOT / "build/payload.zip"
-    exe = ROOT / "dist/潜力起量-RC8.9-扫描进度版.exe"
+    exe = ROOT / f"dist/潜力起量-{TAG}.exe"
     if args.base.resolve() == exe.resolve():
         raise ValueError("Keep the original RC7 outside dist")
     for path in [payload, exe]:

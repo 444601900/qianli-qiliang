@@ -59,7 +59,7 @@ class Launch {
      char[] buf=new char[1025];
      int n=reader.ReadBlock(buf,0,buf.Length);
      if(n>1024||!new string(buf,0,n).StartsWith("{\"ok\":true,\"service\":\"RaiseKit\",\"version\":\""))continue;
-     if(!new string(buf,0,n).Contains("\"launcher\":\"rc89scan\"")){
+     if(!new string(buf,0,n).Contains("\"launcher\":\"rc891\"")){
       Legacy=url;
       continue;
      }
@@ -98,13 +98,13 @@ class Launch {
     if(test&&!here.Equals(dest,StringComparison.OrdinalIgnoreCase))throw new Exception("测试目录应为 RaiseKit");
     Directory.CreateDirectory(dest);
     Directory.SetCurrentDirectory(dest);
-    Console.WriteLine("潜力起量 RC8.9 扫描进度版   正在校验程序，请稍候…");
+    Console.WriteLine("潜力起量 RC8.9.1   正在校验程序，请稍候…");
     Console.WriteLine("工作目录  "+dest);
     Install();
     Directory.CreateDirectory("data");
     var si=new ProcessStartInfo(Path.GetFullPath(@"runtime\node.exe"),@"launcher\bootstrap.mjs"+(test?" --test":""));
     si.UseShellExecute=false;
-    si.EnvironmentVariables["RAISE_LAUNCHER_ID"]="rc89scan";
+    si.EnvironmentVariables["RAISE_LAUNCHER_ID"]="rc891";
     si.EnvironmentVariables.Remove("NODE_OPTIONS");
     si.EnvironmentVariables.Remove("NODE_PATH");
     using(var p=Process.Start(si)){
