@@ -29,8 +29,8 @@
 <section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
 <div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output>
 <p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section>
-<section id="updates"><h2><strong>06</strong>云端更新 · 修复版 2　<output id="updateState">正在读取版本…</output></h2>
-<p>从仓库 444601900/qianli-qiliang 获取签名版本。公开仓库可直接点击「启用并检查更新」，无需令牌。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
+<section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">RC8.7</span>　<output id="updateState">正在读取版本…</output></h2>
+<p>从仓库 444601900/qianli-qiliang 获取签名版本。使用 RC8.7 完整版时，公开仓库可直接点击「启用并检查更新」，无需令牌。旧版如仍提示填写令牌，请退出后改用 RC8.7 完整版。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
 <details><summary>私有仓库如何开通只读权限？</summary>
 <ol><li>使用有仓库访问权限的 GitHub 账号，打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建细粒度令牌</a>。</li>
 <li>在 Repository access 选择 Only select repositories，仅勾选 qianli-qiliang。在 Permissions 将 Contents 设为 Read-only，保留默认的 Metadata 读取权限。</li>
@@ -61,6 +61,7 @@ async function refresh(first=false){
 $('jsonFile').onchange=async e=>{try{const f=e.target.files[0];if(f.size>1048576)throw Error();let v=JSON.parse((await f.text()).replace(/^\uFEFF/,''));v=v.data||v;const t=v.accessToken||v.access_token;if(typeof t!=='string'||!t)throw Error();$('accessToken').value=t;say('已读取 Token，点击保存配置后生效')}catch{say('无法读取，请检查 JSON 中的 accessToken 或 access_token',true)}e.target.value=''}
 function renderUpdate(v){
  $('version').textContent=v.version
+ $('cloudVersion').textContent=v.version
  $('updateLink').textContent=v.pending?'待安装 '+v.pending:'云端更新'
  $('updateState').textContent=v.checking?'正在检查…':v.configured?'已启用自动检查':'未启用'
  $('updateResult').textContent=[v.pending?'下次启动安装 '+v.pending:'',v.message].filter(Boolean).join(' · ')

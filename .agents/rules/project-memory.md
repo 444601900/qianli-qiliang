@@ -11,7 +11,7 @@ Antigravity 与 Codex 在本机共用 `D:\antigravity\qianli-qiliang`。从此�
 
 - 核对 `git rev-parse --show-toplevel`、`git status -sb` 和 `git log -3 --oneline`。同步或发布前运行 `git fetch origin main`，用 `git log --left-right --oneline HEAD...origin/main` 检查双方提交。保留其他人的改动。如有分叉，先比较并整合，不强推、不硬重置。
 - 以实际代码、`module.json`、本地及远端 `channel.json` 为准。区分已改源码、本地提交、签名发布、客户端安装四种状态。版本相同不保证启动器相同。
-- 迁移基线为本地提交 `020a99a`，包含 RC8.6 云更新修复版 2。迁移时远端 RC8.6 为 `bd5334e`。这些是历史锚点，后续版本需现场核对。
+- 迁移基线为本地提交 `020a99a`，包含 RC8.6 云更新修复版 2。迁移时远端 RC8.6 为 `bd5334e`。RC8.7 将修复版 2 合入正式构建。旧版更新器不会被模块包替换，需单独分发完整 EXE。这些是历史锚点，后续版本需现场核对。
 
 ## 兼容性与测试
 
