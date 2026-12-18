@@ -457,6 +457,8 @@ _STATUS_SECOND_LABEL_MAP: dict[str, str] = {
     "MANUAL_STOP": "手动终止",
     "USER_STOP": "手动终止",
     "MANUAL_TERMINATE": "手动终止",
+    "ADJUST_DELETED": "任务已删除",
+    "TASK_DELETED": "任务已删除",
     "PROJECT_STOP": "项目暂停",
     "PROJECT_DISABLE": "项目已暂停",
     "PROJECT_DELETED": "项目已删除",
@@ -554,19 +556,22 @@ def fetch_project_raise_tasks_official(
     project_id: str,
     token: str,
     *,
+    include_deleted: bool = True,
     api_get_fn: Callable[..., dict[str, Any]] = oe_api_get,
     attempts: int = 2,
     page_size: int = 100,
     retry_base_delay: float = 1.5,
 ) -> list[dict[str, Any]]:
-    """Query project's material raise tasks via official OpenAPI (paginating tail pages for latest tasks)."""
+    """Query project's material raise tasks via official OpenAPI (ALL_INCLUDE_DELETED by default)."""
     aid = str(advertiser_id or "").strip()
     pid = str(project_id or "").strip()
     tok = str(token or "").strip()
     if not aid or not pid or not tok:
         raise RuntimeError("缺少巨量官方查询必要参数")
 
-    filtering = {"project_id": int(pid) if pid.isdigit() else pid}
+    filtering: dict[str, Any] = {"project_id": int(pid) if pid.isdigit() else pid}
+    if include_deleted:
+        filtering["material_adjust_status_first"] = "ALL_INCLUDE_DELETED"
 
     def _query_page(page_num: int) -> dict[str, Any]:
         payload = _call_oe_api_get(

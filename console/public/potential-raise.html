@@ -1114,9 +1114,14 @@
             const mats = Array.isArray(t.materials) ? t.materials : [];
             const topMats = mats.slice(0, 3);
             const restMats = mats.slice(3);
-            const startHm = String(t.start_time || '').slice(11, 16);
-            const endHm = String(t.real_end_time || t.plan_end_time || '').slice(11, 16);
-            const timeRangeLabel = startHm ? `${startHm}→${endHm}` : (isTodayMode ? '—' : `${sDate.slice(5)}~${eDate.slice(5)}`);
+            const startFull = String(t.start_time || '').trim().slice(0, 16);
+            const rawEnd = String(t.real_end_time || t.plan_end_time || '').trim().slice(0, 16);
+            const endPrefix = isAct ? '预计 ' : '';
+            const shortStart = startFull ? startFull.slice(5) : '';
+            const shortEnd = rawEnd ? (startFull && rawEnd.slice(0, 10) === startFull.slice(0, 10) ? rawEnd.slice(11, 16) : rawEnd.slice(5)) : '';
+            const timeRangeLabel = shortStart ? `${shortStart}→${shortEnd || '—'}` : (isTodayMode ? '—' : `${sDate.slice(5)}~${eDate.slice(5)}`);
+            const stUp = String(t.status || '').toUpperCase();
+            const stBadgeCls = isAct ? 'ok' : (stUp === 'DELETED' ? 'err' : ((stUp === 'TERMINAL' || stUp === 'TERMINATED' || stUp === 'STOP') ? 'warn' : ''));
             const endReasons = Array.isArray(t.end_reasons) && t.end_reasons.length ? ` · ${t.end_reasons.join(' / ')}` : '';
             const modeBadgeHtml = rawSw
               ? `<span class="pr-badge ${swOn ? 'both' : 'univ'}">${swOn ? '放量探索 ON' : '常规起量'}</span>`
@@ -1128,7 +1133,7 @@
                     <div class="pr-drama-name" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.drama_name || '-')}${t.aweme_name ? ` · ${esc(t.aweme_name)}` : ''}</div>
                     <div style="font-size:11px;color:var(--pr-mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.project_name)}">${esc(t.project_name || t.project_id)}</div>
                   </div>
-                  <span class="pr-badge ${isAct ? 'ok' : ''}">
+                  <span class="pr-badge ${stBadgeCls}">
                     ${isAct ? `<span class="pr-pulse-dot"></span> 调控中 · 剩 ${esc(remTxt)}` : esc(t.status_label || '已结束')}
                   </span>
                 </div>
@@ -1141,6 +1146,10 @@
                 <div class="pr-proj-bar">
                   <span>${isTodayMode ? '项目当日大盘' : '项目区间大盘'}</span>
                   <span>${fmtProjMetricsInline(t)}</span>
+                </div>
+                <div class="pr-proj-bar" style="font-size:11px">
+                  <span>调控时间</span>
+                  <span class="mono">开始 ${esc(startFull || '—')} · ${esc(endPrefix)}结束 ${esc(rawEnd || '—')}</span>
                 </div>
                 <div class="pr-preview-metrics">
                   <div>

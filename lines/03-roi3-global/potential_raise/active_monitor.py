@@ -121,7 +121,9 @@ def _status_label(status_first: str, is_active: bool, raw_label: str = "") -> st
         return "已手动关停"
     if st in {"FINISH", "FINISHED"}:
         return "已完成"
-    if st in {"TERMINAL", "TERMINATED", "DELETED"}:
+    if st == "DELETED":
+        return "已删除"
+    if st in {"TERMINAL", "TERMINATED"}:
         return "已终止"
     if st in {"FAILED"}:
         return "已失败"
@@ -772,6 +774,9 @@ def refresh_active_raise_monitor(
 
     pids_to_fetch: list[str] = []
     cache_reused_pids: set[str] = set()
+    eff_force_meta = bool(force_meta_refresh) or (
+        isinstance(prev_cache, dict) and bool(prev_cache.get("tasks")) and str(prev_cache.get("query_status_scope") or "") != "ALL_INCLUDE_DELETED"
+    )
     for pid in candidate_pids:
         need_fetch, _reason = _need_fetch_project_tasks(
             pid,
@@ -780,7 +785,7 @@ def refresh_active_raise_monitor(
             rep_cost_by_pid.get(pid, {}),
             history_by_pid.get(pid),
             cur,
-            force_meta_refresh=force_meta_refresh,
+            force_meta_refresh=eff_force_meta,
         )
         if need_fetch:
             pids_to_fetch.append(pid)
@@ -1038,6 +1043,7 @@ def refresh_active_raise_monitor(
         "ok": True,
         "generated_at": cur.isoformat(),
         "date": date_text,
+        "query_status_scope": "ALL_INCLUDE_DELETED",
         "active_count": len(active_tasks),
         "today_total_count": len(merged_tasks),
         "active_total_cost": active_cost,
