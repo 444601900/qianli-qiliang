@@ -9,7 +9,9 @@ const ui=Object.fromEntries(['guide.html','potential-raise.html','subpage.js','s
   .map(name=>[name,fs.readFileSync(join(import.meta.dirname,'console/public',name),'utf8')]))
 const root=import.meta.dirname
 process.chdir(root)
-const host='127.0.0.1', port=19971, origin='http://'+host+':'+port, prefix='/api/potential-raise/', key='/'+randomBytes(24).toString('hex')
+const host='127.0.0.1'
+let port=19971,origin='http://'+host+':'+port
+const prefix='/api/potential-raise/', key='/'+randomBytes(24).toString('hex')
 const file='config/potential-raise.json', py=resolve('runtime/python.exe'), dir=resolve('lines/03-roi3-global')
 const browser=[process.env.PROGRAMFILES,process.env['ProgramFiles(x86)'],process.env.LOCALAPPDATA].filter(Boolean).flatMap(x=>['Google/Chrome/Application/chrome.exe','Microsoft/Edge/Application/msedge.exe'].map(y=>join(x,y))).find(x=>fs.existsSync(x))
 Object.assign(process.env,{RAISE_BROWSER:browser||'missing.exe',PYTHONUTF8:'1',PYTHONIOENCODING:'utf-8',NO_PROXY:'127.0.0.1,localhost',LARKSUITE_CLI_NO_UPDATE_NOTIFIER:'1'})
@@ -181,13 +183,13 @@ async function setup(b){
  if(a==='exit'){if(busy||cliBusy)fail('有操作正在执行');stopWS();setTimeout(()=>process.exit(),350);return {message:'已退出，可以关闭页面'}}
  fail('未知操作')
 }
-const web=await start(async(r,res,u)=>{
+async function handler(r,res,u){
  if(r.headers.host!==host+':'+port||!ready)fail('服务未就绪')
  const path=u.pathname.replace(/^\/p\/potential-raise\/api\//,'/api/')
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:'cloud-fix-2'})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){
@@ -196,7 +198,17 @@ const web=await start(async(r,res,u)=>{
   if(path.startsWith(prefix)){const result=await execute(path.slice(prefix.length),b);return reply(res,result.body,result.status)}
  }
  reply(res,{ok:false,error:'请使用本机引导页'},403)
-},port)
+}
+for(;;){
+ try{await start(handler,port);break}
+ catch(err){
+  if(!['EADDRINUSE','EACCES'].includes(err.code))throw err
+  if(port===19976)throw Error('本机 19971 到 19976 端口均不可用，请检查占用情况')
+  console.log('本机端口 '+port+' 不可用，尝试 '+(++port))
+  origin='http://'+host+':'+port
+ }
+}
+process.env.RAISE_CONSOLE_ORIGIN=origin
 db=sql.initDatabase(resolve('data/raise.sqlite')).db
 ready=true
 process.send?.('ready')

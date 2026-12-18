@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.IO.Compression;
 using System.Diagnostics;
 using System.Reflection;
@@ -38,19 +40,65 @@ class Launch {
   }
   Console.WriteLine("文件校验完成，已安装或修复 "+count+" 个文件。");
  }
+ static string Legacy;
+ static bool Reopen(bool test){
+  Legacy=null;
+  foreach(var ep in IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()){
+   if(ep.Port<19971||ep.Port>19976)continue;
+   if(!ep.Address.Equals(IPAddress.Loopback)&&!ep.Address.Equals(IPAddress.Any)&&!ep.Address.Equals(IPAddress.IPv6Any))continue;
+   string url="http://127.0.0.1:"+ep.Port+"/";
+   try{
+    var req=(HttpWebRequest)WebRequest.Create(url+"health");
+    req.Proxy=null;
+    req.AllowAutoRedirect=false;
+    req.Timeout=1200;
+    req.ReadWriteTimeout=1200;
+    using(var res=(HttpWebResponse)req.GetResponse())
+    using(var reader=new StreamReader(res.GetResponseStream())){
+     if(res.StatusCode!=HttpStatusCode.OK||res.ContentLength>1024)continue;
+     char[] buf=new char[1025];
+     int n=reader.ReadBlock(buf,0,buf.Length);
+     if(n>1024||!new string(buf,0,n).StartsWith("{\"ok\":true,\"service\":\"RaiseKit\",\"version\":\""))continue;
+     if(!new string(buf,0,n).Contains("\"launcher\":\"cloud-fix-2\"")){
+      Legacy=url;
+      continue;
+     }
+    }
+   }catch(WebException){continue;}catch(IOException){continue;}
+   Console.WriteLine("潜力起量已运行，打开原服务 "+url);
+   if(!test)Process.Start(url);
+   return true;
+  }
+  return false;
+ }
  static int Main(string[] args){
   bool test=args.Length==1&&args[0]=="--test";
   try{
    Console.OutputEncoding=new UTF8Encoding(false);
    bool fresh;
    using(var mutex=new Mutex(true,@"Local\DramaPotentialRaiseLauncher19971",out fresh)){
-    if(!fresh){if(!test)Process.Start("http://127.0.0.1:19971/");return 0;}
+    bool notified=false;
+    for(int i=0;;i++){
+     if(Reopen(test))return 0;
+     if(Legacy!=null&&!notified){
+      Console.WriteLine("检测到旧版仍在运行 "+Legacy);
+      Console.WriteLine("请确认任务结束，在旧页面右下角点【退出程序】。不要只关网页。");
+      Console.WriteLine("保留此窗口，旧版退出后会自动启动新版，最多等待 5 分钟。");
+      notified=true;
+     }
+     if(!fresh){
+      try{fresh=mutex.WaitOne(0);}catch(AbandonedMutexException){fresh=true;}
+     }
+     if(fresh&&Legacy==null)break;
+     if(i>=(notified?600:40))throw new Exception("仍有实例运行。请先从旧版引导页退出，再打开此程序。");
+     Thread.Sleep(500);
+    }
     string here=AppDomain.CurrentDomain.BaseDirectory;
     string dest=new DirectoryInfo(here).Name.Equals("RaiseKit",StringComparison.OrdinalIgnoreCase)?here:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DramaRaiseKit","RaiseKit");
     if(test&&!here.Equals(dest,StringComparison.OrdinalIgnoreCase))throw new Exception("测试目录应为 RaiseKit");
     Directory.CreateDirectory(dest);
     Directory.SetCurrentDirectory(dest);
-    Console.WriteLine("潜力起量 RC8   正在校验程序，请稍候…");
+    Console.WriteLine("潜力起量 RC8.6 云更新修复版   正在校验程序，请稍候…");
     Console.WriteLine("工作目录  "+dest);
     Install();
     Directory.CreateDirectory("data");

@@ -2,6 +2,7 @@
 """Feishu Card 2.0 builders for same-drama merged potential material raise (org-wide Top-5)."""
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from typing import Any
 
@@ -702,7 +703,7 @@ def build_digest_summary_card(
 
     tag_prefix = str(c.get("cardTagPrefix") or "")
     fold_th = float(c.get("digestLowRoiFoldThreshold") if c.get("digestLowRoiFoldThreshold") is not None else 0.6)
-    console_base = str(c.get("consoleBaseUrl") or "http://127.0.0.1:19971").rstrip("/")
+    console_base = str(os.environ.get("RAISE_CONSOLE_ORIGIN") or c.get("consoleBaseUrl") or "http://127.0.0.1:19971").rstrip("/")
     cooldown_min = int(c.get("dramaCooldownMinutes") or cfg.DRAMA_COOLDOWN_MINUTES)
 
     items = [

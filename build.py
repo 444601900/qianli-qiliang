@@ -30,7 +30,7 @@ def pack(base, output):
     terms = local_terms(base)
 
     files = {name: (ROOT / name).read_text('utf8') for name in json.loads((ROOT / "module.json").read_text())}
-    base_data = dict(format=1, serial=1, files=files, terms=terms)
+    base_data = dict(format=1, serial=6, files=files, terms=terms)
     resources = {"launcher/base.json": json.dumps(base_data, ensure_ascii=False).encode()}
     for file in ["bootstrap.mjs", "protect.py", "public.pem"]:
         resources["launcher/" + file] = (ROOT / "launcher" / file).read_bytes()
@@ -55,7 +55,7 @@ def main():
     if hashlib.sha256(args.base.read_bytes()).hexdigest() != BASE_HASH:
         raise ValueError("Original RC7 SHA-256 mismatch")
     payload = ROOT / "build/payload.zip"
-    exe = ROOT / "dist/潜力起量-RC8.exe"
+    exe = ROOT / "dist/潜力起量-RC8.6-云更新修复版2.exe"
     if args.base.resolve() == exe.resolve():
         raise ValueError("Keep the original RC7 outside dist")
     for path in [payload, exe]:

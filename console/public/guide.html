@@ -29,21 +29,21 @@
 <section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
 <div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output>
 <p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section>
-<section id="updates"><h2><strong>06</strong>云端更新　<output id="updateState">正在读取版本…</output></h2>
-<p>从私有仓库 444601900/qianli-qiliang 获取签名版本。授权后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
-<details><summary>如何开通只读权限？</summary>
+<section id="updates"><h2><strong>06</strong>云端更新 · 修复版 2　<output id="updateState">正在读取版本…</output></h2>
+<p>从仓库 444601900/qianli-qiliang 获取签名版本。公开仓库可直接点击「启用并检查更新」，无需令牌。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
+<details><summary>私有仓库如何开通只读权限？</summary>
 <ol><li>使用有仓库访问权限的 GitHub 账号，打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建细粒度令牌</a>。</li>
 <li>在 Repository access 选择 Only select repositories，仅勾选 qianli-qiliang。在 Permissions 将 Contents 设为 Read-only，保留默认的 Metadata 读取权限。</li>
 <li>选择有效期，生成后粘贴到下方。请勿填写巨量 Token 或飞书凭据。验证成功后由当前 Windows 用户加密保存。</li></ol></details>
-<label>GitHub 只读令牌<input id="githubToken" type="password" autocomplete="new-password" placeholder="github_pat_…　已授权可留空"></label>
-<nav><button class="primary" data-op="updateCheck">验证并检查更新</button><button data-op="updateOff">关闭更新并清除授权</button></nav>
+<label>GitHub 只读令牌（可选）<input id="githubToken" type="password" autocomplete="new-password" placeholder="公开仓库请留空"></label>
+<nav><button class="primary" data-op="updateCheck">启用并检查更新</button><button data-op="updateOff">关闭更新并清除授权</button></nav>
 <p id="updateResult" role="status"></p></section></main>
 <footer><span id="msg" role="status">首次使用可先登录巨量工作台，无需预填组织 ID。</span><button class="exit" data-op="exit">退出程序</button></footer>
 <script>
 const $=id=>document.getElementById(id),fields=['ebpId','ownerNoteKeyword','accessToken','appId','appSecret','cardReceiveId','operator'],warnings={listen:'启用真实卡片回调？授权用户确认后将执行起量。',push:'立即扫描并向配置的群发送符合条件的卡片？',schedule:'按指定间隔自动扫描并发送飞书卡片？',exchange:'将应用凭据提交至巨量官方接口并替换本机 Token？',exit:'确定没有正在执行的任务并退出？',disconnect:'确认没有进行中的卡片执行，再断开监听？'}
 function say(s,bad=false){$('msg').textContent=s;$('msg').className=bad?'bad':''}
 async function call(op,keys=[]){
- const v=await (await fetch('/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,retry:op==="listen"&&$("retry").checked,...Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]))})})).json()
+ const v=await (await fetch('/setup',{signal:op.startsWith('update')?AbortSignal.timeout(op==='updateCheck'?55000:5000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,retry:op==="listen"&&$("retry").checked,...Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]))})})).json()
  if(!v.ok)throw Error(v.error||'操作未成功')
  return v
 }
@@ -62,12 +62,30 @@ $('jsonFile').onchange=async e=>{try{const f=e.target.files[0];if(f.size>1048576
 function renderUpdate(v){
  $('version').textContent=v.version
  $('updateLink').textContent=v.pending?'待安装 '+v.pending:'云端更新'
- $('updateState').textContent=v.checking?'正在检查…':v.configured?'已启用自动检查':'未授权'
+ $('updateState').textContent=v.checking?'正在检查…':v.configured?'已启用自动检查':'未启用'
  $('updateResult').textContent=[v.pending?'下次启动安装 '+v.pending:'',v.message].filter(Boolean).join(' · ')
 }
-async function pollUpdate(){try{renderUpdate(await call('updateInfo'))}catch{}}
+let updateTimer,updateSeq=0
+function schedulePoll(ms){
+ clearTimeout(updateTimer)
+ updateTimer=setTimeout(pollUpdate,ms)
+}
+async function pollUpdate(){
+ const seq=++updateSeq
+ try{
+  const v=await call('updateInfo')
+  if(seq!==updateSeq)return
+  renderUpdate(v)
+  if(!v.checking&&$('msg').textContent==='正在检查，请稍候')say(v.message||'检查完成')
+  schedulePoll(v.checking?1000:10000)
+ }catch{
+  if(seq!==updateSeq)return
+  $('updateState').textContent='本机服务未响应'
+  if($('msg').textContent==='正在检查，请稍候')say('请确认程序仍在运行，刷新引导页',true)
+  schedulePoll(5000)
+ }
+}
 pollUpdate()
-setInterval(pollUpdate,30000)
 document.onclick=async e=>{
  const b=e.target.closest('[data-op]');if(!b)return
  const op=b.dataset.op;if(warnings[op]&&!confirm(warnings[op]))return
@@ -76,9 +94,15 @@ document.onclick=async e=>{
  if(op.startsWith('update')){
   if(op==='updateOff'&&!confirm('删除此电脑的 GitHub 授权并取消待安装更新？')){say('已取消');return}
   try{
+   ++updateSeq
+   clearTimeout(updateTimer)
+   $('updateState').textContent='正在处理…'
    const v=await call(op,op==='updateCheck'?['githubToken']:[])
    renderUpdate(v);say(v.checking?'正在检查，请稍候':v.message||'检查完成')
-  }finally{$('githubToken').value=''}
+  }catch{
+   $('updateState').textContent='本机服务未响应'
+   say('请求没有完成，请确认程序仍在运行并刷新页面',true)
+  }finally{$('githubToken').value='';schedulePoll(1000)}
   return
  }
  if(op==='info'){await refresh();say('状态已更新');return}

@@ -5,7 +5,7 @@ Windows x64 独立版 RC8，基于 RC7。包含登录授权、双线采集、项
 ## 首次启用云端更新
 
 1. 确认没有正在执行的任务，退出旧程序。若旧版在 RaiseKit 目录运行，将 RC8.exe 放在同一个 RaiseKit 目录。单文件模式沿用当前 Windows 用户的本地应用数据目录。之后使用 RC8 启动。
-2. 在登录与授权页点「云端更新」。为 444601900/qianli-qiliang 配置一个只读细粒度 GitHub 令牌，点击「验证并检查更新」。每台电脑单独授权。令牌由 Windows DPAPI 加密保存在本机。
+2. 在登录与授权页找到「云端更新 · 修复版 2」。公开仓库可留空令牌，点击「启用并检查更新」。私有仓库需配置只读细粒度 GitHub 令牌，令牌由 Windows DPAPI 加密保存在本机。若启动器提示旧版仍在运行，请在旧版页面点击「退出程序」，保留新窗口等待接管。
 3. 每次启动后及每 6 小时自动检查，也可手动检查。下载并验证后，退出程序再启动安装。重启后按需重新开启卡片监听和定时扫描。关闭更新会清除本机更新令牌和待安装文件，已安装版本保留。
 
 客户端从 main 读取 channel.json，验证 Ed25519 签名、版本和内置文件清单。候选程序须在 30 秒内完成服务初始化，否则恢复上一版代码。不会回滚数据库或外部操作。网络不可用时仍可启动。更新包只包含模块代码和页面。运行库、更新器、文件清单及公钥变更需要重新分发 EXE。
@@ -15,12 +15,15 @@ Windows x64 独立版 RC8，基于 RC7。包含登录授权、双线采集、项
 仅在原发布电脑、原 Windows 用户下操作。使用 Node.js 24、Python 3.10+、Git 和有推送权的 GitHub 登录。在 main 审查、测试并提交模块源码，保持工作区干净。运行下列命令发布下一个版本，数字必须大于当前 channel.json 中的 serial。
 
 ~~~powershell
-node release.mjs 3 --push
+$next = [int](Get-Content -Raw channel.json | ConvertFrom-Json).serial + 1
+node release.mjs $next --push
 ~~~
 
 脚本读取 HEAD 中 module.json 列出的源码，检查语法并签名，提交 channel.json 后推送 main。普通源码提交不会触发远端安装。若推送失败，先核对本地提交与远端状态。不要强制覆盖远端。签名私钥以 DPAPI 加密保存在本机用户目录下的 DramaRaisePublisher 中。丢失密钥需要更换公钥并重新分发 EXE。
 
 ## 本地构建与测试
+
+当前 EXE 内置 RC8.6。重新打包其他正式版本时，先核对 build.py 的 serial 和输出文件名。客户端只安装序号更高的签名包。更改 launcher 目录后需分发新 EXE。
 
 Windows 需要 .NET Framework 4.x 64 位 C# 编译器、Python 3.10+ 和原始 RC7 单文件包。
 
