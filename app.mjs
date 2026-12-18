@@ -62,12 +62,16 @@ const core=await start(async(r,res,u)=>{
  }
  if(!sub.startsWith('archive'))fail('未知操作')
  const a=sub.slice('archive'.length)
- for(const k of ['days','limit','winRoiThreshold'])if(k in q)q[k]=Number(q[k])
+ for(const k of ['days','limit','offset','winRoiThreshold'])if(k in q)q[k]=Number(q[k])
  if(r.method==='GET'){
   if(a==='/stats')return reply(res,{ok:true,...sql.getRaiseArchiveStats(db,q)})
-  if(a!==''&&a!=='/pending-finalize')fail('未知查询')
-  const tasks=a?sql.listPendingFinalizeRaiseTasks(db,q):sql.listRaiseTaskArchive(db,q)
-  return reply(res,{ok:true,count:tasks.length,tasks})
+  if(a==='/pending-finalize'){
+   const tasks=sql.listPendingFinalizeRaiseTasks(db,q)
+   return reply(res,{ok:true,count:tasks.length,tasks})
+  }
+  if(a!=='')fail('未知查询')
+  const page=sql.queryRaiseTaskArchivePage(db,q)
+  return reply(res,{ok:true,count:page.tasks.length,...page})
  }
  const b=await body(r)
  if(a==='/upsert')return reply(res,{ok:true,...sql.upsertRaiseTaskArchive(db,b.tasks)})

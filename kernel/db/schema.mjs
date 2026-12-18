@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS raise_task_archive (
   materials_json      TEXT NOT NULL DEFAULT '[]',
   finalize_state      TEXT NOT NULL DEFAULT 'running',
   finalized_at        TEXT NOT NULL DEFAULT '',
+  report_date         TEXT NOT NULL DEFAULT '',
+  verify_state        TEXT NOT NULL DEFAULT 'verified',
   bitable_record_id   TEXT NOT NULL DEFAULT '',
   bitable_synced_at   TEXT NOT NULL DEFAULT '',
   created_at          TEXT NOT NULL,

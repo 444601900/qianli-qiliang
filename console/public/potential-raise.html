@@ -721,6 +721,7 @@
     const hEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const esc = hEsc;
     const fmtMoney = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('zh-CN');
+    const fmtMoney2 = (n) => '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     let snap = null;
     let curLineFilter = 'all';
     let curActiveFilter = 'active';
@@ -1713,23 +1714,61 @@
       }
     }
 
+    let curReviewListOffset = 0;
+    let reviewQueryDebounce = null;
+
+    function buildReviewBaseParams() {
+      const params = new URLSearchParams();
+      if (curReviewPreset === 'custom' && curReviewStartDate && curReviewEndDate) {
+        params.set('startDate', curReviewStartDate);
+        params.set('endDate', curReviewEndDate);
+      } else {
+        const days = curReviewPreset === '30d' ? 30 : (curReviewPreset === '14d' ? 14 : 7);
+        params.set('days', String(days));
+      }
+      params.set('winRoiThreshold', String(curReviewWinRoi || 0.8));
+      return params;
+    }
+
+    function buildReviewListParams() {
+      const params = buildReviewBaseParams();
+      if (curReviewFilterDate) {
+        params.set('startDate', curReviewFilterDate);
+        params.set('endDate', curReviewFilterDate);
+      }
+      if (curReviewFilterDrama) params.set('drama', curReviewFilterDrama);
+      if (curReviewFilterMode && curReviewFilterMode !== 'all') params.set('switchMode', curReviewFilterMode);
+      if (curReviewFilterAweme) params.set('aweme', curReviewFilterAweme);
+      if (curReviewFilterState === 'unverified') {
+        params.set('verifyState', 'unverified');
+      } else if (curReviewFilterState) {
+        params.set('finalizeState', curReviewFilterState);
+      }
+      if (curReviewFilterQuery.trim()) params.set('query', curReviewFilterQuery.trim());
+      params.set('limit', '300');
+      if (curReviewListOffset > 0) params.set('offset', String(curReviewListOffset));
+      return params;
+    }
+
+    async function loadReviewListOnly() {
+      try {
+        const listRes = await apiGet('/api/potential-raise/archive/list?' + buildReviewListParams().toString());
+        reviewListData = listRes || {};
+      } finally {
+        renderReviewPanel();
+      }
+    }
+
     async function loadReviewData() {
       if (reviewLoading) return;
       reviewLoading = true;
       renderReviewPanel();
       try {
-        const params = new URLSearchParams();
-        if (curReviewPreset === 'custom' && curReviewStartDate && curReviewEndDate) {
-          params.set('startDate', curReviewStartDate);
-          params.set('endDate', curReviewEndDate);
-        } else {
-          const days = curReviewPreset === '30d' ? 30 : (curReviewPreset === '14d' ? 14 : 7);
-          params.set('days', String(days));
-        }
-        params.set('winRoiThreshold', String(curReviewWinRoi || 0.8));
+        const baseParams = buildReviewBaseParams();
+        const listParams = buildReviewListParams();
         const [statsRes, listRes] = await Promise.all([
-          apiGet('/api/potential-raise/archive/stats?' + params.toString()),
-          apiGet('/api/potential-raise/archive/list?' + params.toString() + '&limit=300'),
+          apiGet('/api/potential-raise/archive/stats?' + baseParams.toString()),
+          apiGet('/api/potential-raise/archive/list?' + listParams.toString()),
         ]);
         reviewStatsData = statsRes || {};
         reviewListData = listRes || {};
@@ -1790,22 +1829,22 @@
           <div class="pr-kpi">
             <div class="pr-kpi-lbl"><span>归档起量任务</span><span class="pr-badge univ">${esc(stats.startDate || sDate)} ~ ${esc(stats.endDate || eDate)}</span></div>
             <div class="pr-kpi-val accent">${Number(ov.taskCount || 0)}</div>
-            <div class="pr-kpi-sub">24h终版 ${Number(ov.finalizedCount || 0)} · 待回刷 ${Number(ov.pendingFinalizeCount || 0)} · 在跑 ${Number(ov.runningCount || 0)}</div>
+            <div class="pr-kpi-sub">24h终版 ${Number(ov.finalizedCount || 0)} · 待回刷 ${Number(ov.pendingFinalizeCount || 0)} · 在跑 ${Number(ov.runningCount || 0)}${Number(ov.unverifiedCount || 0) > 0 ? ` · <span style="color:var(--pr-bad)">待核验 ${Number(ov.unverifiedCount)}</span>` : ''}</div>
           </div>
           <div class="pr-kpi">
             <div class="pr-kpi-lbl"><span>区间起量总消耗</span><span class="pr-badge">平均消化 ${Number(ov.avgBudgetProgressPct || 0).toFixed(1)}%</span></div>
-            <div class="pr-kpi-val">${fmtMoney(ov.totalCost || 0)}</div>
-            <div class="pr-kpi-sub">含全部已归档探索与常规起量</div>
+            <div class="pr-kpi-val">${fmtMoney2(ov.totalCost || 0)}</div>
+            <div class="pr-kpi-sub">终版 ${fmtMoney2(ov.finalizedSummary?.totalCost || 0)} · 暂估 ${fmtMoney2(ov.provisionalSummary?.totalCost || 0)}${Number(ov.unverifiedCount || 0) > 0 ? ` · 待核验 ${fmtMoney2(ov.unverifiedCost || 0)}(未计入)` : ''}</div>
           </div>
           <div class="pr-kpi">
             <div class="pr-kpi-lbl"><span>区间 24h 总回收</span><span class="pr-badge ok">24h 归因口径</span></div>
-            <div class="pr-kpi-val ok">${fmtMoney(ov.totalGmv24h || 0)}</div>
-            <div class="pr-kpi-sub">任务结束满 24h 自动锁死终版</div>
+            <div class="pr-kpi-val ok">${fmtMoney2(ov.totalGmv24h || 0)}</div>
+            <div class="pr-kpi-sub">终版 ${fmtMoney2(ov.finalizedSummary?.totalGmv24h || 0)} · 暂估 ${fmtMoney2(ov.provisionalSummary?.totalGmv24h || 0)}</div>
           </div>
           <div class="pr-kpi">
             <div class="pr-kpi-lbl"><span>区间加权 ROI & 胜率</span><span class="pr-badge warn">达标 ≥ ${curReviewWinRoi}</span></div>
             <div class="pr-kpi-val" style="color:${roiColor(ov.avgRoi24h)}">${Number(ov.avgRoi24h || 0).toFixed(2)}</div>
-            <div class="pr-kpi-sub">达标任务 ${Number(ov.winCount || 0)}/${Number(ov.costedCount || 0)}（胜率 ${Number(ov.winRate || 0).toFixed(1)}%）</div>
+            <div class="pr-kpi-sub">达标 ${Number(ov.winCount || 0)}/${Number(ov.costedCount || 0)}（${Number(ov.winRate || 0).toFixed(1)}%）· 终版 ${Number(ov.finalizedSummary?.winCount || 0)}/${Number(ov.finalizedSummary?.costedCount || 0)}（${Number(ov.finalizedSummary?.winRate || 0).toFixed(1)}%）</div>
           </div>
         </section>`;
 
@@ -1818,6 +1857,7 @@
         return;
       }
 
+      const listTotalCount = Number(reviewListData?.totalCount ?? (reviewListData?.tasks || []).length);
       const dimTabs = `
         <div class="pr-toolbar" style="padding:10px 14px">
           <div class="pr-seg" id="reviewDimSeg">
@@ -1825,9 +1865,9 @@
             <button type="button" data-dim="tier" class="${curReviewDim === 'tier' ? 'active' : ''}">按档位 / 模式 (${(stats.byTier || []).length})</button>
             <button type="button" data-dim="aweme" class="${curReviewDim === 'aweme' ? 'active' : ''}">按抖音号 (${(stats.byAweme || []).length})</button>
             <button type="button" data-dim="material" class="${curReviewDim === 'material' ? 'active' : ''}">按素材 Top (${(stats.byMaterial || []).length})</button>
-            <button type="button" data-dim="tasks" class="${curReviewDim === 'tasks' ? 'active' : ''}">归档明细 (${(reviewListData?.tasks || []).length})</button>
+            <button type="button" data-dim="tasks" class="${curReviewDim === 'tasks' ? 'active' : ''}">归档明细 (${listTotalCount})</button>
           </div>
-          <span style="font-size:11.5px;color:var(--pr-mut)">所有指标基于 SQLite 永久复盘库 · 支持 24h 终版回刷</span>
+          <span style="font-size:11.5px;color:var(--pr-mut)">正式 KPI 按整数分精确汇总 · 待核验行单列不计入</span>
         </div>`;
 
       let tableHtml = '';
@@ -1841,8 +1881,8 @@
           </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr>
             <td><button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(r.label)}" style="height:26px;padding:0 8px;font-size:12px;font-weight:700" title="查看该剧归档明细">${esc(r.label)} ↗</button></td>
             <td class="col-num">${r.taskCount} <span style="color:var(--pr-mut);font-size:11px">(${r.finalizedCount}终)</span></td>
-            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
-            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong>${fmtMoney2(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney2(r.totalGmv24h)}</td>
             <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
             <td class="col-num">${Number(r.winRate || 0).toFixed(1)}%</td>
             <td class="col-num">${Number(r.avgProgressPct || 0).toFixed(1)}%</td>
@@ -1861,8 +1901,8 @@
             <td><button type="button" class="pr-btn js-goto-drama-review" data-drama="${esc(r.label)}" style="height:26px;padding:0 8px;font-size:12px;font-weight:700" title="查看该剧归档明细">${esc(r.label)} ↗</button></td>
             <td class="col-num">${r.taskCount}</td>
             <td class="col-num">${r.finalizedCount}</td>
-            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
-            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong>${fmtMoney2(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney2(r.totalGmv24h)}</td>
             <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
             <td class="col-num">${Number(r.winRate || 0).toFixed(1)}%</td>
             <td class="col-num">${Number(r.avgProgressPct || 0).toFixed(1)}%</td>
@@ -1877,49 +1917,51 @@
             <td><strong>${esc(r.drama_name)}</strong></td>
             <td><div>${esc((r.material_name || r.material_id || '').slice(0, 54))}</div><div class="mono copy-id" data-copy="${esc(r.material_id)}">${esc(r.material_id)}</div></td>
             <td class="col-num">${r.taskCount}</td>
-            <td class="col-num"><strong>${fmtMoney(r.totalCost)}</strong></td>
-            <td class="col-num">${fmtMoney(r.totalGmv24h)}</td>
+            <td class="col-num"><strong>${fmtMoney2(r.totalCost)}</strong></td>
+            <td class="col-num">${fmtMoney2(r.totalGmv24h)}</td>
             <td class="col-num"><strong style="color:${roiColor(r.roi24h)}">${Number(r.roi24h || 0).toFixed(2)}</strong></td>
           </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--pr-mut);padding:26px">暂无素材维度记录</td></tr>'}</tbody></table>`;
       } else {
-        const rawRows = reviewListData?.tasks || [];
-        const dramaCounts = new Map();
-        const dateSet = new Set();
-        const awemeSet = new Set();
-        for (const r of rawRows) {
-          const dn = String(r.drama_name || '未知剧目').trim();
-          dramaCounts.set(dn, (dramaCounts.get(dn) || 0) + 1);
-          if (r.task_date) dateSet.add(String(r.task_date));
-          if (r.aweme_name) awemeSet.add(String(r.aweme_name));
-        }
-        const dramaOpts = [...dramaCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
-        const dateOpts = [...dateSet].sort().reverse();
-        const awemeOpts = [...awemeSet].sort((a, b) => a.localeCompare(b, 'zh-CN'));
-
-        const qLower = curReviewFilterQuery.trim().toLowerCase();
-        const rows = rawRows.filter((r) => {
-          if (curReviewFilterDrama && String(r.drama_name || '') !== curReviewFilterDrama) return false;
-          if (curReviewFilterDate && String(r.task_date || '') !== curReviewFilterDate) return false;
-          if (curReviewFilterMode !== 'all' && String(r.adjust_switch || 'OFF') !== curReviewFilterMode) return false;
-          if (curReviewFilterAweme && String(r.aweme_name || '') !== curReviewFilterAweme) return false;
-          if (curReviewFilterState && String(r.finalize_state || '') !== curReviewFilterState) return false;
-          if (qLower) {
-            const hay = `${r.drama_name || ''} ${r.aweme_name || ''} ${r.project_name || ''} ${r.project_id || ''} ${r.task_id || ''} ${r.tier_label || ''}`.toLowerCase();
-            if (!hay.includes(qLower)) return false;
+        const rows = reviewListData?.tasks || [];
+        const facets = reviewListData?.facets || null;
+        let dramaOpts, dateOpts, awemeOpts;
+        if (facets) {
+          dramaOpts = (facets.dramas || []).map((x) => [x.name, x.count]);
+          dateOpts = facets.dates || [];
+          awemeOpts = facets.awemes || [];
+        } else {
+          const dramaCounts = new Map();
+          const dateSet = new Set();
+          const awemeSet = new Set();
+          for (const r of rows) {
+            const dn = String(r.drama_name || '未知剧目').trim();
+            dramaCounts.set(dn, (dramaCounts.get(dn) || 0) + 1);
+            if (r.task_date) dateSet.add(String(r.task_date));
+            if (r.aweme_name) awemeSet.add(String(r.aweme_name));
           }
-          return true;
-        });
-
-        let filtCost = 0, filtGmv = 0;
-        for (const r of rows) {
-          filtCost += Number(r.stat_cost || 0);
-          filtGmv += Number(r.billing_gmv_24h || 0);
+          dramaOpts = [...dramaCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
+          dateOpts = [...dateSet].sort().reverse();
+          awemeOpts = [...awemeSet].sort((a, b) => a.localeCompare(b, 'zh-CN'));
         }
-        const filtRoi = filtCost > 0 ? (filtGmv / filtCost) : 0;
 
-        const finBadge = (s) => s === 'finalized'
-          ? '<span class="pr-badge ok">24h终版</span>'
-          : (s === 'running' ? '<span class="pr-badge univ">进行中</span>' : '<span class="pr-badge warn">待24h回刷</span>');
+        const fSum = reviewListData?.filteredSummary;
+        const filtTotalCount = Number(fSum?.totalCount ?? listTotalCount);
+        const filtCost = Number(fSum?.totalCost ?? rows.reduce((s, r) => s + Number(r.stat_cost || 0), 0));
+        const filtGmv = Number(fSum?.totalGmv24h ?? rows.reduce((s, r) => s + Number(r.billing_gmv_24h || 0), 0));
+        const filtRoi = Number(fSum?.roi24h ?? (filtCost > 0 ? filtGmv / filtCost : 0));
+        const filtUnverified = Number(fSum?.unverifiedCount || 0);
+        const hasPrev = curReviewListOffset > 0;
+        const hasNext = (curReviewListOffset + rows.length) < filtTotalCount;
+
+        const finBadge = (r) => {
+          if (String(r?.verify_state || 'verified').toLowerCase() === 'unverified') {
+            return '<span class="pr-badge bad" title="仅报表行、缺少任务元数据，已剔除正式KPI且不锁终版">待核验</span>';
+          }
+          const s = r?.finalize_state;
+          return s === 'finalized'
+            ? '<span class="pr-badge ok">24h终版</span>'
+            : (s === 'running' ? '<span class="pr-badge univ">进行中</span>' : '<span class="pr-badge warn">待24h回刷</span>');
+        };
         tableHtml = `
           <div id="reviewTaskFilters" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--pr-line);border-bottom:1px solid var(--pr-line);background:rgba(255,255,255,.018)">
             <select class="pr-select" id="revFilterDramaSel" style="width:auto;min-width:150px;max-width:210px;height:28px;font-size:12px">
@@ -1945,9 +1987,10 @@
               <option value="finalized" ${curReviewFilterState === 'finalized' ? 'selected' : ''}>24h终版</option>
               <option value="ended_wait_24h" ${curReviewFilterState === 'ended_wait_24h' ? 'selected' : ''}>待24h回刷</option>
               <option value="running" ${curReviewFilterState === 'running' ? 'selected' : ''}>进行中</option>
+              <option value="unverified" ${curReviewFilterState === 'unverified' ? 'selected' : ''}>待核验</option>
             </select>
             <button type="button" class="pr-btn" id="revFilterResetBtn" style="height:28px;padding:0 10px;font-size:11.5px">重置</button>
-            <span style="margin-left:auto;font-size:11.5px;color:var(--pr-mut)">命中 <b>${rows.length}</b> 条 · 消耗 <b>${fmtMoney(filtCost)}</b> · 24h GMV <b>${fmtMoney(filtGmv)}</b> · ROI <b style="color:${roiColor(filtRoi)}">${filtRoi.toFixed(2)}</b></span>
+            <span style="margin-left:auto;font-size:11.5px;color:var(--pr-mut)">筛选小计：命中 <b>${filtTotalCount}</b> 条 · 消耗 <b>${fmtMoney2(filtCost)}</b> · 24h GMV <b>${fmtMoney2(filtGmv)}</b> · ROI <b style="color:${roiColor(filtRoi)}">${filtRoi.toFixed(2)}</b>${filtUnverified > 0 ? ` · <span style="color:var(--pr-bad)">待核验 ${filtUnverified} 条未计入</span>` : ''}</span>
           </div>
           <table class="pr-table"><thead><tr>
             <th>日期</th><th>剧目 / 抖音号</th><th>档位模式</th><th class="col-num">消耗</th>
@@ -1956,12 +1999,17 @@
             <td class="col-nowrap mono">${esc(r.task_date)}</td>
             <td><div><strong>${esc(r.drama_name)}</strong> · ${esc(r.aweme_name || '—')}</div><div class="mono" style="font-size:11px;color:var(--pr-mut)">任务 ${esc(r.task_id)} · 项目 ${esc(r.project_id)}</div></td>
             <td class="col-nowrap"><span class="pr-badge ${r.adjust_switch === 'ON' ? 'both' : 'univ'}">${esc(r.tier_label || '—')}</span></td>
-            <td class="col-num"><strong>${fmtMoney(r.stat_cost)}</strong></td>
-            <td class="col-num">${fmtMoney(r.billing_gmv_24h)}</td>
+            <td class="col-num"><strong>${fmtMoney2(r.stat_cost)}</strong></td>
+            <td class="col-num">${fmtMoney2(r.billing_gmv_24h)}</td>
             <td class="col-num"><strong style="color:${roiColor(r.roi_24h)}">${Number(r.roi_24h || 0).toFixed(2)}</strong></td>
             <td class="col-num">${Number(r.budget_progress_pct || 0).toFixed(1)}%</td>
-            <td class="col-nowrap">${finBadge(r.finalize_state)}</td>
-          </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--pr-mut);padding:26px">暂无匹配筛选条件的任务明细</td></tr>'}</tbody></table>`;
+            <td class="col-nowrap">${finBadge(r)}</td>
+          </tr>`).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--pr-mut);padding:26px">暂无匹配筛选条件的任务明细</td></tr>'}</tbody></table>
+          ${(hasPrev || hasNext) ? `<div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--pr-line);font-size:12px;color:var(--pr-mut)">
+            <span>第 ${curReviewListOffset + 1} - ${curReviewListOffset + rows.length} 条 / 共 ${filtTotalCount} 条</span>
+            <button type="button" class="pr-btn" id="revPagePrevBtn" ${hasPrev ? '' : 'disabled'} style="height:26px;padding:0 10px">上一页</button>
+            <button type="button" class="pr-btn" id="revPageNextBtn" ${hasNext ? '' : 'disabled'} style="height:26px;padding:0 10px">下一页</button>
+          </div>` : ''}`;
       }
 
       box.innerHTML = `${topBar}<div class="pr-card-box">${dimTabs}<div class="pr-table-wrap">${tableHtml}</div></div>`;
@@ -2511,12 +2559,24 @@
         curReviewFilterMode = 'all';
         curReviewFilterAweme = '';
         curReviewFilterState = '';
-        renderReviewPanel();
+        curReviewListOffset = 0;
+        loadReviewListOnly();
+        return;
+      }
+      if (ev.target.closest('#revPagePrevBtn')) {
+        curReviewListOffset = Math.max(0, curReviewListOffset - 300);
+        loadReviewListOnly();
+        return;
+      }
+      if (ev.target.closest('#revPageNextBtn')) {
+        curReviewListOffset += 300;
+        loadReviewListOnly();
         return;
       }
       const rpBtn = ev.target.closest('#reviewPresetSeg button[data-rp]');
       if (rpBtn) {
         curReviewPreset = rpBtn.dataset.rp;
+        curReviewListOffset = 0;
         if (curReviewPreset === 'custom') {
           if (!curReviewStartDate) curReviewStartDate = getBjDateStr(-6);
           if (!curReviewEndDate) curReviewEndDate = getBjDateStr(0);
@@ -2529,6 +2589,7 @@
       if (ev.target.closest('#revCustomQueryBtn')) {
         curReviewStartDate = qs('#revStartDate')?.value || getBjDateStr(-6);
         curReviewEndDate = qs('#revEndDate')?.value || getBjDateStr(0);
+        curReviewListOffset = 0;
         loadReviewData();
         return;
       }
@@ -2609,23 +2670,27 @@
         }
         return;
       }
-      if (t.id === 'revFilterDramaSel') { curReviewFilterDrama = t.value || ''; renderReviewPanel(); return; }
-      if (t.id === 'revFilterDate') { curReviewFilterDate = t.value || ''; renderReviewPanel(); return; }
-      if (t.id === 'revFilterMode') { curReviewFilterMode = t.value || 'all'; renderReviewPanel(); return; }
-      if (t.id === 'revFilterAweme') { curReviewFilterAweme = t.value || ''; renderReviewPanel(); return; }
-      if (t.id === 'revFilterState') { curReviewFilterState = t.value || ''; renderReviewPanel(); return; }
+      if (t.id === 'revFilterDramaSel') { curReviewFilterDrama = t.value || ''; curReviewListOffset = 0; loadReviewListOnly(); return; }
+      if (t.id === 'revFilterDate') { curReviewFilterDate = t.value || ''; curReviewListOffset = 0; loadReviewListOnly(); return; }
+      if (t.id === 'revFilterMode') { curReviewFilterMode = t.value || 'all'; curReviewListOffset = 0; loadReviewListOnly(); return; }
+      if (t.id === 'revFilterAweme') { curReviewFilterAweme = t.value || ''; curReviewListOffset = 0; loadReviewListOnly(); return; }
+      if (t.id === 'revFilterState') { curReviewFilterState = t.value || ''; curReviewListOffset = 0; loadReviewListOnly(); return; }
     });
     qs('#panel-review').addEventListener('input', (ev) => {
       const t = ev.target;
       if (t && t.id === 'revFilterQuery') {
         const pos = t.selectionStart ?? String(t.value || '').length;
         curReviewFilterQuery = t.value || '';
-        renderReviewPanel();
-        const nextInp = qs('#revFilterQuery');
-        if (nextInp) {
-          nextInp.focus();
-          try { nextInp.setSelectionRange(pos, pos); } catch {}
-        }
+        curReviewListOffset = 0;
+        if (reviewQueryDebounce) clearTimeout(reviewQueryDebounce);
+        reviewQueryDebounce = setTimeout(async () => {
+          await loadReviewListOnly();
+          const nextInp = qs('#revFilterQuery');
+          if (nextInp) {
+            nextInp.focus();
+            try { nextInp.setSelectionRange(pos, pos); } catch {}
+          }
+        }, 250);
       }
     });
 

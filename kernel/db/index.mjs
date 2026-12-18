@@ -16,6 +16,20 @@ export function nowIso() {
  * 仅建库初始化时执行一次 PRAGMA journal_mode=WAL（红线 2）。
  * 首句固定 PRAGMA busy_timeout=5000，杜绝多进程并发切 WAL 触发 database is locked。
  */
+function ensureRaiseArchiveColumns(db) {
+  try {
+    const cols = new Set(db.prepare('PRAGMA table_info(raise_task_archive)').all().map((c) => String(c.name || '')));
+    if (cols.size > 0) {
+      if (!cols.has('report_date')) {
+        db.exec("ALTER TABLE raise_task_archive ADD COLUMN report_date TEXT NOT NULL DEFAULT '';");
+      }
+      if (!cols.has('verify_state')) {
+        db.exec("ALTER TABLE raise_task_archive ADD COLUMN verify_state TEXT NOT NULL DEFAULT 'verified';");
+      }
+    }
+  } catch {}
+}
+
 export function initDatabase(dbPath = DEFAULT_DB_PATH) {
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -24,6 +38,7 @@ export function initDatabase(dbPath = DEFAULT_DB_PATH) {
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA_SQL);
+  ensureRaiseArchiveColumns(db);
   return { db, journalMode: String(mode || '').toLowerCase(), dbPath };
 }
 
@@ -36,6 +51,7 @@ export function openWriter(dbPath = DEFAULT_DB_PATH) {
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec('PRAGMA foreign_keys = ON;');
+  ensureRaiseArchiveColumns(db);
   return db;
 }
 
@@ -335,6 +351,27 @@ function bjDateText(offsetDays = 0) {
   return d.toISOString().slice(0, 10);
 }
 
+function toCents(val) {
+  return Math.round((Number(val || 0) || 0) * 100);
+}
+
+export function resolveArchiveDateRange({ startDate = '', endDate = '', days = 0 } = {}) {
+  let effStart = String(startDate || '').trim();
+  let effEnd = String(endDate || '').trim();
+  const nDays = Number(days || 0);
+  if (!effStart && !effEnd && nDays > 0) {
+    const spanDays = Math.min(Math.max(1, Math.floor(nDays)), 365);
+    effEnd = bjDateText(0);
+    effStart = bjDateText(-(spanDays - 1));
+  } else if (effStart && !effEnd && nDays > 0) {
+    effEnd = bjDateText(0);
+  } else if (!effStart && effEnd && nDays > 0) {
+    const spanDays = Math.min(Math.max(1, Math.floor(nDays)), 365);
+    effStart = bjDateText(-(spanDays - 1));
+  }
+  return { startDate: effStart, endDate: effEnd };
+}
+
 export function upsertRaiseTaskArchive(db, tasks = []) {
   const list = Array.isArray(tasks) ? tasks : [];
   if (!list.length) return { upserted: 0, created: 0, updated: 0 };
@@ -349,6 +386,7 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       trigger_channel, entry_proj_cost, entry_proj_gmv, entry_proj_roi,
       stat_cost, billing_gmv_24h, roi_24h, show_cnt, click_cnt, ctr,
       budget_progress_pct, materials_json, finalize_state, finalized_at,
+      report_date, verify_state,
       bitable_record_id, bitable_synced_at, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?,
@@ -358,6 +396,7 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?,
+      ?, ?,
       ?, ?, ?, ?
     )
     ON CONFLICT(task_id) DO UPDATE SET
@@ -368,7 +407,12 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       advertiser_id = CASE WHEN excluded.advertiser_id != '' THEN excluded.advertiser_id ELSE raise_task_archive.advertiser_id END,
       advertiser_name = CASE WHEN excluded.advertiser_name != '' AND excluded.advertiser_name != excluded.advertiser_id THEN excluded.advertiser_name ELSE raise_task_archive.advertiser_name END,
       company = CASE WHEN excluded.company != '' THEN excluded.company ELSE raise_task_archive.company END,
-      task_date = CASE WHEN excluded.task_date != '' THEN excluded.task_date ELSE raise_task_archive.task_date END,
+      task_date = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.task_date
+        WHEN raise_task_archive.start_time != '' AND excluded.start_time = '' THEN raise_task_archive.task_date
+        WHEN excluded.task_date != '' THEN excluded.task_date
+        ELSE raise_task_archive.task_date
+      END,
       start_time = CASE WHEN excluded.start_time != '' THEN excluded.start_time ELSE raise_task_archive.start_time END,
       plan_end_time = CASE WHEN excluded.plan_end_time != '' THEN excluded.plan_end_time ELSE raise_task_archive.plan_end_time END,
       real_end_time = CASE WHEN excluded.real_end_time != '' THEN excluded.real_end_time ELSE raise_task_archive.real_end_time END,
@@ -379,25 +423,58 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       raise_budget = CASE WHEN excluded.raise_budget > 0 THEN excluded.raise_budget ELSE raise_task_archive.raise_budget END,
       adjust_duration = CASE WHEN excluded.raise_budget > 0 AND excluded.adjust_duration > 0 THEN excluded.adjust_duration ELSE raise_task_archive.adjust_duration END,
       tier_key = CASE WHEN excluded.raise_budget > 0 THEN excluded.tier_key ELSE raise_task_archive.tier_key END,
-      source = CASE WHEN excluded.source != '' THEN excluded.source ELSE raise_task_archive.source END,
+      source = CASE WHEN excluded.source != '' AND excluded.source != 'report' THEN excluded.source WHEN raise_task_archive.source = '' THEN excluded.source ELSE raise_task_archive.source END,
       trigger_channel = CASE WHEN excluded.trigger_channel != '' THEN excluded.trigger_channel ELSE raise_task_archive.trigger_channel END,
       entry_proj_cost = CASE WHEN excluded.entry_proj_cost > 0 THEN excluded.entry_proj_cost ELSE raise_task_archive.entry_proj_cost END,
       entry_proj_gmv = CASE WHEN excluded.entry_proj_gmv > 0 THEN excluded.entry_proj_gmv ELSE raise_task_archive.entry_proj_gmv END,
       entry_proj_roi = CASE WHEN excluded.entry_proj_roi > 0 THEN excluded.entry_proj_roi ELSE raise_task_archive.entry_proj_roi END,
-      stat_cost = excluded.stat_cost,
-      billing_gmv_24h = excluded.billing_gmv_24h,
-      roi_24h = excluded.roi_24h,
-      show_cnt = excluded.show_cnt,
-      click_cnt = excluded.click_cnt,
-      ctr = excluded.ctr,
-      budget_progress_pct = CASE WHEN excluded.budget_progress_pct > 0 THEN excluded.budget_progress_pct ELSE raise_task_archive.budget_progress_pct END,
+      stat_cost = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.stat_cost
+        ELSE excluded.stat_cost
+      END,
+      billing_gmv_24h = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.billing_gmv_24h
+        ELSE excluded.billing_gmv_24h
+      END,
+      roi_24h = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.roi_24h
+        ELSE excluded.roi_24h
+      END,
+      show_cnt = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.show_cnt
+        ELSE excluded.show_cnt
+      END,
+      click_cnt = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.click_cnt
+        ELSE excluded.click_cnt
+      END,
+      ctr = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.ctr
+        ELSE excluded.ctr
+      END,
+      budget_progress_pct = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.budget_progress_pct
+        WHEN excluded.raise_budget > 0 THEN excluded.budget_progress_pct
+        WHEN raise_task_archive.raise_budget > 0 THEN ROUND(MIN(100.0, (excluded.stat_cost * 100.0) / raise_task_archive.raise_budget), 1)
+        ELSE excluded.budget_progress_pct
+      END,
       materials_json = CASE WHEN excluded.materials_json != '[]' THEN excluded.materials_json ELSE raise_task_archive.materials_json END,
+      report_date = CASE
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.report_date
+        WHEN excluded.report_date != '' THEN excluded.report_date
+        ELSE raise_task_archive.report_date
+      END,
+      verify_state = CASE
+        WHEN raise_task_archive.verify_state = 'verified' OR excluded.verify_state = 'verified' THEN 'verified'
+        ELSE 'unverified'
+      END,
       finalize_state = CASE
-        WHEN raise_task_archive.finalize_state = 'finalized' AND excluded.finalize_state != 'finalized' THEN 'finalized'
+        WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN 'finalized'
+        WHEN excluded.verify_state = 'unverified' AND raise_task_archive.verify_state != 'verified' AND excluded.finalize_state = 'finalized' THEN 'ended_wait_24h'
         ELSE excluded.finalize_state
       END,
       finalized_at = CASE
-        WHEN excluded.finalized_at != '' THEN excluded.finalized_at
+        WHEN excluded.finalized_at != '' AND (excluded.verify_state = 'verified' OR raise_task_archive.verify_state = 'verified') THEN excluded.finalized_at
         ELSE raise_task_archive.finalized_at
       END,
       bitable_record_id = CASE
@@ -429,7 +506,8 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       const tierKey = String(raw.tier_key || raw.tierKey || '').trim() || buildRaiseTierKey(sw, budget, duration);
 
       const startTime = String(raw.start_time || raw.startTime || '').trim();
-      const taskDate = String(raw.task_date || raw.taskDate || raw.date || (startTime ? startTime.slice(0, 10) : '') || bjDateText(0)).trim();
+      const reportDate = String(raw.report_date || raw.reportDate || (startTime ? startTime.slice(0, 10) : '')).trim();
+      const taskDate = String(raw.task_date || raw.taskDate || raw.date || (startTime ? startTime.slice(0, 10) : '') || reportDate || bjDateText(0)).trim();
       const statCost = Math.round((Number(raw.stat_cost ?? raw.statCost ?? 0) || 0) * 100) / 100;
       const gmv24 = Math.round((Number(raw.billing_gmv_24h ?? raw.billingGmv24h ?? 0) || 0) * 100) / 100;
       const roi24 = raw.roi_24h !== undefined && raw.roi_24h !== null
@@ -439,11 +517,20 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
         ? Math.round((Number(raw.budget_progress_pct) || 0) * 10) / 10
         : (budget > 0 ? Math.round(Math.min(100, (statCost / budget) * 100) * 10) / 10 : 0);
 
+      const sourceStr = String(raw.source || '').trim();
+      const rawVs = String(raw.verify_state || raw.verifyState || '').trim().toLowerCase();
+      const verifyState = (rawVs === 'verified' || rawVs === 'unverified')
+        ? rawVs
+        : ((sourceStr === 'report' || (!startTime && budget <= 0 && tierKey === 'unknown')) ? 'unverified' : 'verified');
+
       let finState = String(raw.finalize_state || raw.finalizeState || '').trim();
       if (!finState) {
         finState = raw.is_active ? 'running' : 'ended_wait_24h';
       }
       if (!['running', 'ended_wait_24h', 'finalized'].includes(finState)) {
+        finState = 'ended_wait_24h';
+      }
+      if (verifyState === 'unverified' && finState === 'finalized') {
         finState = 'ended_wait_24h';
       }
 
@@ -470,7 +557,7 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
         budget,
         duration,
         tierKey,
-        String(raw.source || ''),
+        sourceStr,
         String(raw.trigger_channel || raw.triggerChannel || ''),
         Math.round((Number(raw.entry_proj_cost ?? raw.project_cost_today ?? 0) || 0) * 100) / 100,
         Math.round((Number(raw.entry_proj_gmv ?? raw.project_gmv_today ?? 0) || 0) * 100) / 100,
@@ -484,7 +571,9 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
         progressPct,
         JSON.stringify(mats),
         finState,
-        String(raw.finalized_at || raw.finalizedAt || ''),
+        finState === 'finalized' ? String(raw.finalized_at || raw.finalizedAt || '') : '',
+        reportDate,
+        verifyState,
         String(raw.bitable_record_id || raw.bitableRecordId || ''),
         String(raw.bitable_synced_at || raw.bitableSyncedAt || ''),
         ts,
@@ -514,27 +603,149 @@ function hydrateRaiseArchiveRow(r) {
   };
 }
 
-export function listRaiseTaskArchive(db, {
+function buildArchiveWhere({
   startDate = '',
   endDate = '',
+  days = 0,
   drama = '',
   aweme = '',
   switchMode = '',
   finalizeState = '',
-  limit = 500,
+  verifyState = '',
+  query = '',
 } = {}) {
-  const cap = Math.min(Math.max(1, Number(limit) || 500), 2000);
+  const range = resolveArchiveDateRange({ startDate, endDate, days });
   const where = [];
   const params = [];
-  if (startDate) { where.push('task_date >= ?'); params.push(String(startDate)); }
-  if (endDate) { where.push('task_date <= ?'); params.push(String(endDate)); }
+  if (range.startDate) { where.push('task_date >= ?'); params.push(range.startDate); }
+  if (range.endDate) { where.push('task_date <= ?'); params.push(range.endDate); }
   if (drama) { where.push('drama_name LIKE ?'); params.push(`%${String(drama).trim()}%`); }
   if (aweme) { where.push('aweme_name LIKE ?'); params.push(`%${String(aweme).trim()}%`); }
   if (switchMode === 'ON' || switchMode === 'OFF') { where.push('adjust_switch = ?'); params.push(switchMode); }
   if (finalizeState) { where.push('finalize_state = ?'); params.push(String(finalizeState)); }
-  const sql = `SELECT * FROM raise_task_archive${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY task_date DESC, stat_cost DESC, updated_at DESC LIMIT ?`;
+  if (verifyState === 'verified' || verifyState === 'unverified') { where.push("COALESCE(verify_state, 'verified') = ?"); params.push(verifyState); }
+  const qStr = String(query || '').trim();
+  if (qStr) {
+    const like = `%${qStr}%`;
+    where.push('(drama_name LIKE ? OR aweme_name LIKE ? OR project_name LIKE ? OR project_id LIKE ? OR task_id LIKE ? OR tier_key LIKE ?)');
+    params.push(like, like, like, like, like, like);
+  }
+  return { where, params, startDate: range.startDate, endDate: range.endDate };
+}
+
+export function listRaiseTaskArchive(db, {
+  startDate = '',
+  endDate = '',
+  days = 0,
+  drama = '',
+  aweme = '',
+  switchMode = '',
+  finalizeState = '',
+  verifyState = '',
+  query = '',
+  limit = 500,
+  offset = 0,
+} = {}) {
+  const cap = Math.min(Math.max(1, Number(limit) || 500), 2000);
+  const off = Math.max(0, Math.floor(Number(offset || 0) || 0));
+  const { where, params } = buildArchiveWhere({ startDate, endDate, days, drama, aweme, switchMode, finalizeState, verifyState, query });
+  const sql = `SELECT * FROM raise_task_archive${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY task_date DESC, stat_cost DESC, updated_at DESC, task_id DESC LIMIT ?${off > 0 ? ' OFFSET ?' : ''}`;
   params.push(cap);
+  if (off > 0) params.push(off);
   return db.prepare(sql).all(...params).map(hydrateRaiseArchiveRow);
+}
+
+export function queryRaiseTaskArchivePage(db, opts = {}) {
+  const {
+    startDate = '',
+    endDate = '',
+    days = 0,
+    drama = '',
+    aweme = '',
+    switchMode = '',
+    finalizeState = '',
+    verifyState = '',
+    query = '',
+    limit = 300,
+    offset = 0,
+  } = opts || {};
+  const cap = Math.min(Math.max(1, Number(limit) || 300), 2000);
+  const off = Math.max(0, Math.floor(Number(offset || 0) || 0));
+  const built = buildArchiveWhere({ startDate, endDate, days, drama, aweme, switchMode, finalizeState, verifyState, query });
+  const whereClause = built.where.length ? ` WHERE ${built.where.join(' AND ')}` : '';
+
+  const allFiltered = db.prepare(
+    `SELECT task_id, drama_name, aweme_name, task_date, stat_cost, billing_gmv_24h, finalize_state, COALESCE(verify_state, 'verified') AS verify_state FROM raise_task_archive${whereClause}`
+  ).all(...built.params);
+
+  let verifiedCostCents = 0;
+  let verifiedGmvCents = 0;
+  let unverifiedCostCents = 0;
+  let unverifiedGmvCents = 0;
+  let finalizedCount = 0;
+  let unverifiedCount = 0;
+  let verifiedCount = 0;
+  for (const r of allFiltered) {
+    const cCents = toCents(r.stat_cost);
+    const gCents = toCents(r.billing_gmv_24h);
+    if (String(r.verify_state || 'verified') === 'unverified') {
+      unverifiedCount++;
+      unverifiedCostCents += cCents;
+      unverifiedGmvCents += gCents;
+    } else {
+      verifiedCount++;
+      verifiedCostCents += cCents;
+      verifiedGmvCents += gCents;
+      if (r.finalize_state === 'finalized') finalizedCount++;
+    }
+  }
+  const fCost = verifiedCostCents / 100;
+  const fGmv = verifiedGmvCents / 100;
+
+  const pageParams = [...built.params, cap];
+  const pageSql = `SELECT * FROM raise_task_archive${whereClause} ORDER BY task_date DESC, stat_cost DESC, updated_at DESC, task_id DESC LIMIT ?${off > 0 ? ' OFFSET ?' : ''}`;
+  if (off > 0) pageParams.push(off);
+  const tasks = db.prepare(pageSql).all(...pageParams).map(hydrateRaiseArchiveRow);
+
+  const dateOnly = buildArchiveWhere({ startDate, endDate, days });
+  const dateWhere = dateOnly.where.length ? ` WHERE ${dateOnly.where.join(' AND ')}` : '';
+  const facetRows = db.prepare(
+    `SELECT drama_name, task_date, aweme_name FROM raise_task_archive${dateWhere}`
+  ).all(...dateOnly.params);
+  const dramaCounts = new Map();
+  const dateSet = new Set();
+  const awemeSet = new Set();
+  for (const r of facetRows) {
+    const dn = String(r.drama_name || '未知剧目').trim() || '未知剧目';
+    dramaCounts.set(dn, (dramaCounts.get(dn) || 0) + 1);
+    if (r.task_date) dateSet.add(String(r.task_date));
+    if (r.aweme_name) awemeSet.add(String(r.aweme_name));
+  }
+
+  return {
+    startDate: built.startDate,
+    endDate: built.endDate,
+    totalCount: allFiltered.length,
+    limit: cap,
+    offset: off,
+    filteredSummary: {
+      totalCount: allFiltered.length,
+      verifiedCount,
+      unverifiedCount,
+      finalizedCount,
+      totalCost: fCost,
+      totalGmv24h: fGmv,
+      roi24h: verifiedCostCents > 0 ? Math.round((verifiedGmvCents / verifiedCostCents) * 100) / 100 : 0,
+      unverifiedCost: unverifiedCostCents / 100,
+      unverifiedGmv24h: unverifiedGmvCents / 100,
+    },
+    facets: {
+      dramas: [...dramaCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN')).map(([name, count]) => ({ name, count })),
+      dates: [...dateSet].sort().reverse(),
+      awemes: [...awemeSet].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    },
+    tasks,
+  };
 }
 
 export function listPendingFinalizeRaiseTasks(db, { beforeIso = '', beforeDate = '', limit = 100 } = {}) {
@@ -544,12 +755,13 @@ export function listPendingFinalizeRaiseTasks(db, { beforeIso = '', beforeDate =
   const rows = db.prepare(`
     SELECT * FROM raise_task_archive
     WHERE finalize_state = 'ended_wait_24h'
+      AND COALESCE(verify_state, 'verified') != 'unverified'
       AND (
         (real_end_time != '' AND real_end_time <= ?)
         OR (real_end_time = '' AND plan_end_time != '' AND plan_end_time <= ?)
-        OR (real_end_time = '' AND plan_end_time = '' AND task_date != '' AND task_date <= ?)
+        OR (real_end_time = '' AND plan_end_time = '' AND start_time != '' AND task_date != '' AND task_date <= ?)
       )
-    ORDER BY task_date ASC, updated_at ASC
+    ORDER BY task_date ASC, updated_at ASC, task_id ASC
     LIMIT ?
   `).all(effIso, effIso, effDate, cap);
   return rows.map(hydrateRaiseArchiveRow);
@@ -561,26 +773,38 @@ export function getRaiseArchiveStats(db, {
   days = 7,
   winRoiThreshold = 0.8,
 } = {}) {
-  const spanDays = Math.min(Math.max(1, Number(days) || 7), 90);
-  const effEnd = String(endDate || '').trim() || bjDateText(0);
-  const effStart = String(startDate || '').trim() || bjDateText(-(spanDays - 1));
+  const range = resolveArchiveDateRange({ startDate, endDate, days: Number(days) || 7 });
+  const effEnd = range.endDate || bjDateText(0);
+  const effStart = range.startDate || bjDateText(-6);
   const winTh = Math.max(0, Number(winRoiThreshold ?? 0.8) || 0.8);
 
   const rows = db.prepare(`
     SELECT * FROM raise_task_archive
     WHERE task_date >= ? AND task_date <= ?
-    ORDER BY task_date DESC, stat_cost DESC
+    ORDER BY task_date DESC, stat_cost DESC, task_id DESC
   `).all(effStart, effEnd).map(hydrateRaiseArchiveRow);
 
+  let verifiedCount = 0;
+  let unverifiedCount = 0;
+  let unverifiedCostCents = 0;
+  let unverifiedGmvCents = 0;
   let finalizedCount = 0;
   let pendingFinalizeCount = 0;
   let runningCount = 0;
-  let totalCost = 0;
-  let totalGmv = 0;
+  let totalCostCents = 0;
+  let totalGmvCents = 0;
   let progSum = 0;
   let progCnt = 0;
   let winCount = 0;
   let costedCount = 0;
+
+  let finCostCents = 0;
+  let finGmvCents = 0;
+  let finWinCount = 0;
+  let finCostedCount = 0;
+  let provCount = 0;
+  let provCostCents = 0;
+  let provGmvCents = 0;
 
   const dramaBuckets = new Map();
   const awemeBuckets = new Map();
@@ -594,8 +818,8 @@ export function getRaiseArchiveStats(db, {
         label,
         taskCount: 0,
         finalizedCount: 0,
-        totalCost: 0,
-        totalGmv24h: 0,
+        totalCostCents: 0,
+        totalGmvCents: 0,
         progSum: 0,
         progCnt: 0,
         winCount: 0,
@@ -608,22 +832,43 @@ export function getRaiseArchiveStats(db, {
   };
 
   for (const r of rows) {
-    const cost = Number(r.stat_cost || 0);
-    const gmv = Number(r.billing_gmv_24h || 0);
-    const roi = cost > 0 ? (gmv / cost) : Number(r.roi_24h || 0);
+    const costCents = toCents(r.stat_cost);
+    const gmvCents = toCents(r.billing_gmv_24h);
+    const vs = String(r.verify_state || 'verified').toLowerCase();
+    if (vs === 'unverified') {
+      unverifiedCount++;
+      unverifiedCostCents += costCents;
+      unverifiedGmvCents += gmvCents;
+      continue;
+    }
+
+    verifiedCount++;
+    const roi = costCents > 0 ? (gmvCents / costCents) : Number(r.roi_24h || 0);
     const prog = Number(r.budget_progress_pct || 0);
     const isFin = r.finalize_state === 'finalized';
-    if (isFin) finalizedCount++;
-    else if (r.finalize_state === 'running') runningCount++;
-    else pendingFinalizeCount++;
+    if (isFin) {
+      finalizedCount++;
+      finCostCents += costCents;
+      finGmvCents += gmvCents;
+      if (costCents > 0) {
+        finCostedCount++;
+        if (roi >= winTh) finWinCount++;
+      }
+    } else {
+      provCount++;
+      provCostCents += costCents;
+      provGmvCents += gmvCents;
+      if (r.finalize_state === 'running') runningCount++;
+      else pendingFinalizeCount++;
+    }
 
-    totalCost += cost;
-    totalGmv += gmv;
+    totalCostCents += costCents;
+    totalGmvCents += gmvCents;
     if (Number(r.raise_budget || 0) > 0) {
       progSum += prog;
       progCnt++;
     }
-    if (cost > 0) {
+    if (costCents > 0) {
       costedCount++;
       if (roi >= winTh) winCount++;
     }
@@ -640,29 +885,29 @@ export function getRaiseArchiveStats(db, {
     ]) {
       b.taskCount++;
       if (isFin) b.finalizedCount++;
-      b.totalCost += cost;
-      b.totalGmv24h += gmv;
+      b.totalCostCents += costCents;
+      b.totalGmvCents += gmvCents;
       if (Number(r.raise_budget || 0) > 0) {
         b.progSum += prog;
         b.progCnt++;
       }
-      if (cost > 0) {
+      if (costCents > 0) {
         b.costedCount++;
         if (roi >= winTh) b.winCount++;
       }
     }
 
     const dBkt = dramaBuckets.get(dName);
-    if (!dBkt.awemeSub.has(awName)) dBkt.awemeSub.set(awName, { label: awName, cost: 0, gmv: 0, count: 0 });
+    if (!dBkt.awemeSub.has(awName)) dBkt.awemeSub.set(awName, { label: awName, costCents: 0, gmvCents: 0, count: 0 });
     const aSub = dBkt.awemeSub.get(awName);
-    aSub.cost += cost;
-    aSub.gmv += gmv;
+    aSub.costCents += costCents;
+    aSub.gmvCents += gmvCents;
     aSub.count++;
 
-    if (!dBkt.tierSub.has(tKey)) dBkt.tierSub.set(tKey, { key: tKey, label: tLabel, cost: 0, gmv: 0, count: 0 });
+    if (!dBkt.tierSub.has(tKey)) dBkt.tierSub.set(tKey, { key: tKey, label: tLabel, costCents: 0, gmvCents: 0, count: 0 });
     const tSub = dBkt.tierSub.get(tKey);
-    tSub.cost += cost;
-    tSub.gmv += gmv;
+    tSub.costCents += costCents;
+    tSub.gmvCents += gmvCents;
     tSub.count++;
 
     for (const m of (r.materials || [])) {
@@ -679,8 +924,8 @@ export function getRaiseArchiveStats(db, {
           material_name: rawMname || mid,
           drama_name: dName,
           taskIds: new Set(),
-          totalCost: 0,
-          totalGmv24h: 0,
+          totalCostCents: 0,
+          totalGmvCents: 0,
         });
       }
       const mb = matBuckets.get(mKey);
@@ -688,14 +933,14 @@ export function getRaiseArchiveStats(db, {
         if (rawMname && rawMname !== mid) mb.material_name = rawMname;
       }
       mb.taskIds.add(r.task_id);
-      mb.totalCost += Number(m?.stat_cost || 0);
-      mb.totalGmv24h += Number(m?.billing_gmv_24h || 0);
+      mb.totalCostCents += toCents(m?.stat_cost);
+      mb.totalGmvCents += toCents(m?.billing_gmv_24h);
     }
   }
 
   const finalizeBucketList = (map, { includeBest = false } = {}) => [...map.values()].map((b) => {
-    const c = Math.round(b.totalCost * 100) / 100;
-    const g = Math.round(b.totalGmv24h * 100) / 100;
+    const c = b.totalCostCents / 100;
+    const g = b.totalGmvCents / 100;
     const item = {
       key: b.key,
       label: b.label,
@@ -703,7 +948,7 @@ export function getRaiseArchiveStats(db, {
       finalizedCount: b.finalizedCount,
       totalCost: c,
       totalGmv24h: g,
-      roi24h: c > 0 ? Math.round((g / c) * 100) / 100 : 0,
+      roi24h: b.totalCostCents > 0 ? Math.round((b.totalGmvCents / b.totalCostCents) * 100) / 100 : 0,
       avgProgressPct: b.progCnt > 0 ? Math.round((b.progSum / b.progCnt) * 10) / 10 : 0,
       winRate: b.costedCount > 0 ? Math.round((b.winCount / b.costedCount) * 1000) / 10 : 0,
     };
@@ -711,8 +956,8 @@ export function getRaiseArchiveStats(db, {
       let bestAweme = '';
       let bestAwemeRoi = 0;
       for (const a of b.awemeSub.values()) {
-        if (a.cost <= 0) continue;
-        const rVal = Math.round((a.gmv / a.cost) * 100) / 100;
+        if (a.costCents <= 0) continue;
+        const rVal = Math.round((a.gmvCents / a.costCents) * 100) / 100;
         if (!bestAweme || rVal > bestAwemeRoi) {
           bestAweme = a.label;
           bestAwemeRoi = rVal;
@@ -722,8 +967,8 @@ export function getRaiseArchiveStats(db, {
       let bestTierLabel = '';
       let bestTierRoi = -1;
       for (const t of b.tierSub.values()) {
-        if (t.cost <= 0) continue;
-        const rVal = Math.round((t.gmv / t.cost) * 100) / 100;
+        if (t.costCents <= 0) continue;
+        const rVal = Math.round((t.gmvCents / t.costCents) * 100) / 100;
         if (rVal > bestTierRoi) {
           bestTier = t.key;
           bestTierLabel = t.label;
@@ -742,8 +987,8 @@ export function getRaiseArchiveStats(db, {
   const byAweme = finalizeBucketList(awemeBuckets);
   const byTier = finalizeBucketList(tierBuckets);
   const byMaterial = [...matBuckets.values()].map((mb) => {
-    const c = Math.round(mb.totalCost * 100) / 100;
-    const g = Math.round(mb.totalGmv24h * 100) / 100;
+    const c = mb.totalCostCents / 100;
+    const g = mb.totalGmvCents / 100;
     return {
       material_id: mb.material_id,
       material_name: mb.material_name,
@@ -751,7 +996,7 @@ export function getRaiseArchiveStats(db, {
       taskCount: mb.taskIds.size,
       totalCost: c,
       totalGmv24h: g,
-      roi24h: c > 0 ? Math.round((g / c) * 100) / 100 : 0,
+      roi24h: mb.totalCostCents > 0 ? Math.round((mb.totalGmvCents / mb.totalCostCents) * 100) / 100 : 0,
     };
   }).sort((a, b) => b.totalCost - a.totalCost).slice(0, 80);
 
@@ -760,7 +1005,7 @@ export function getRaiseArchiveStats(db, {
     const shortAw = d.bestAweme ? d.bestAweme.replace(/漫剧[屋社]$/, '') : '';
     const parts = [
       `${d.taskCount}次`,
-      `¥${Math.round(d.totalCost).toLocaleString('en-US')}`,
+      `¥${d.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       `ROI ${d.roi24h.toFixed(2)}`,
     ];
     if (shortAw && d.bestAwemeRoi > 0) parts.push(`${shortAw}(${d.bestAwemeRoi.toFixed(2)})`);
@@ -779,24 +1024,43 @@ export function getRaiseArchiveStats(db, {
     };
   }
 
-  const rCost = Math.round(totalCost * 100) / 100;
-  const rGmv = Math.round(totalGmv * 100) / 100;
+  const rCost = totalCostCents / 100;
+  const rGmv = totalGmvCents / 100;
   return {
     startDate: effStart,
     endDate: effEnd,
     winRoiThreshold: winTh,
     overview: {
       taskCount: rows.length,
+      verifiedCount,
+      unverifiedCount,
+      unverifiedCost: unverifiedCostCents / 100,
+      unverifiedGmv24h: unverifiedGmvCents / 100,
       finalizedCount,
       pendingFinalizeCount,
       runningCount,
       totalCost: rCost,
       totalGmv24h: rGmv,
-      avgRoi24h: rCost > 0 ? Math.round((rGmv / rCost) * 100) / 100 : 0,
+      avgRoi24h: totalCostCents > 0 ? Math.round((totalGmvCents / totalCostCents) * 100) / 100 : 0,
       avgBudgetProgressPct: progCnt > 0 ? Math.round((progSum / progCnt) * 10) / 10 : 0,
       winCount,
       costedCount,
       winRate: costedCount > 0 ? Math.round((winCount / costedCount) * 1000) / 10 : 0,
+      finalizedSummary: {
+        taskCount: finalizedCount,
+        totalCost: finCostCents / 100,
+        totalGmv24h: finGmvCents / 100,
+        roi24h: finCostCents > 0 ? Math.round((finGmvCents / finCostCents) * 100) / 100 : 0,
+        winCount: finWinCount,
+        costedCount: finCostedCount,
+        winRate: finCostedCount > 0 ? Math.round((finWinCount / finCostedCount) * 1000) / 10 : 0,
+      },
+      provisionalSummary: {
+        taskCount: provCount,
+        totalCost: provCostCents / 100,
+        totalGmv24h: provGmvCents / 100,
+        roi24h: provCostCents > 0 ? Math.round((provGmvCents / provCostCents) * 100) / 100 : 0,
+      },
     },
     byDrama,
     byAweme,

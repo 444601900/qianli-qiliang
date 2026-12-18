@@ -100,13 +100,24 @@ def normalize_task_for_archive(
     task: dict[str, Any],
     *,
     now: datetime | None = None,
+    query_date: str | None = None,
     force_finalized: bool = False,
 ) -> dict[str, Any]:
     cur = now or beijing_now()
     tid = str(task.get("task_id") or task.get("schedule_id") or "").strip()
     pid = str(task.get("project_id") or "").strip()
     start_time = str(task.get("start_time") or "").strip()
-    task_date = str(task.get("task_date") or task.get("date") or (start_time[:10] if len(start_time) >= 10 else "") or cur.strftime("%Y-%m-%d")).strip()
+    plan_end_time = str(task.get("plan_end_time") or "").strip()
+    real_end_time = str(task.get("real_end_time") or "").strip()
+    q_date = str(query_date or "").strip()
+    report_date = str(task.get("report_date") or q_date or (start_time[:10] if len(start_time) >= 10 else "")).strip()
+    task_date = str(
+        task.get("task_date")
+        or task.get("date")
+        or (start_time[:10] if len(start_time) >= 10 else "")
+        or report_date
+        or cur.strftime("%Y-%m-%d")
+    ).strip()
 
     sw = str(task.get("adjust_material_switch") or task.get("adjust_switch") or "OFF").strip().upper()
     sw = "ON" if sw == "ON" else "OFF"
@@ -114,12 +125,26 @@ def normalize_task_for_archive(
     duration = float(task.get("adjust_duration") or 0)
     tier_key = str(task.get("tier_key") or "").strip() or build_tier_key(sw, budget, duration)
 
-    if force_finalized:
+    source = str(task.get("source") or "").strip()
+    raw_vs = str(task.get("verify_state") or "").strip().lower()
+    if raw_vs in ("verified", "unverified"):
+        verify_state = raw_vs
+    elif source == "report" or (not start_time and budget <= 0 and tier_key == "unknown"):
+        verify_state = "unverified"
+    else:
+        verify_state = "verified"
+
+    has_time_anchor = bool(start_time or real_end_time or plan_end_time)
+    if force_finalized and verify_state == "verified" and has_time_anchor:
         fin_state = "finalized"
     elif task.get("is_active"):
         fin_state = "running"
     else:
-        fin_state = str(task.get("finalize_state") or "ended_wait_24h")
+        raw_fin = str(task.get("finalize_state") or "ended_wait_24h").strip()
+        if raw_fin == "finalized" and (verify_state != "verified" or not has_time_anchor):
+            fin_state = "ended_wait_24h"
+        else:
+            fin_state = raw_fin or "ended_wait_24h"
 
     mats_raw = task.get("materials") if isinstance(task.get("materials"), list) else []
     mats = [
@@ -171,6 +196,8 @@ def normalize_task_for_archive(
         "ctr": round(float(task.get("ctr") or 0), 4),
         "budget_progress_pct": round(float(task.get("budget_progress_pct") or 0), 1),
         "materials": mats,
+        "report_date": report_date,
+        "verify_state": verify_state,
         "finalize_state": fin_state,
         "finalized_at": (cur.isoformat() if fin_state == "finalized" else str(task.get("finalized_at") or "")),
     }
@@ -181,12 +208,13 @@ def archive_tasks_to_core(
     *,
     core_url: str = DEFAULT_CORE_URL,
     now: datetime | None = None,
+    query_date: str | None = None,
     force_finalized: bool = False,
     http_post_fn: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     cur = now or beijing_now()
     normalized = [
-        normalize_task_for_archive(t, now=cur, force_finalized=force_finalized)
+        normalize_task_for_archive(t, now=cur, query_date=query_date, force_finalized=force_finalized)
         for t in (tasks or [])
         if isinstance(t, dict) and str(t.get("task_id") or t.get("schedule_id") or "").strip() and str(t.get("project_id") or "").strip()
     ]
@@ -261,9 +289,18 @@ def finalize_due_raise_tasks(
         for t in items:
             pid = str(t.get("project_id") or "").strip()
             tid = str(t.get("task_id") or "").strip()
+            vs = str(t.get("verify_state") or "verified").strip().lower()
+            if vs == "unverified":
+                warnings.append(f"跳过待核验任务 {tid}（缺少任务元数据，不锁终版）")
+                continue
+            end_anchor = str(t.get("real_end_time") or t.get("plan_end_time") or "").strip()
+            if not end_anchor and not str(t.get("start_time") or "").strip():
+                warnings.append(f"跳过无起止时间任务 {tid}（不锁终版）")
+                continue
+
             rep = task_reports.get((pid, tid))
             updated = dict(t)
-            if rep:
+            if rep is not None:
                 sc = round(float(rep.get("stat_cost") or 0), 2)
                 gmv = round(float(rep.get("billing_gmv_24h") or 0), 2)
                 shows = int(rep.get("show_cnt") or 0)
@@ -277,6 +314,19 @@ def finalize_due_raise_tasks(
                 updated["ctr"] = round((clicks / shows) if shows > 0 else 0.0, 4)
                 if budget > 0:
                     updated["budget_progress_pct"] = round(min(100.0, (sc / budget) * 100.0), 1)
+                else:
+                    updated["budget_progress_pct"] = 0.0
+            else:
+                # 区分：空报表 / 原已有消耗却未命中 -> 不可锁终版；仅同户报表非空且原消耗为0时确认为真实零值
+                old_cost = float(t.get("stat_cost") or 0)
+                if (not task_reports) or old_cost > 0 or (not aid) or (not eff_token):
+                    warnings.append(f"24h回刷未命中任务 {tid}(户 {aid})，保留待回刷状态")
+                    continue
+                updated["stat_cost"] = 0.0
+                updated["billing_gmv_24h"] = 0.0
+                updated["roi_24h"] = 0.0
+                updated["budget_progress_pct"] = 0.0
+
             raw_mats = mat_reports.get((pid, tid))
             if raw_mats:
                 old_names = {
@@ -342,13 +392,19 @@ def backfill_archive_days(
             tasks,
             core_url=core_url,
             now=cur,
+            query_date=d_txt,
             force_finalized=is_settled,
             http_post_fn=http_post_fn,
         )
         cnt = int(up_res.get("upserted") or len(tasks))
         archived_count += cnt
         if is_settled:
-            finalized_count += cnt
+            finalized_count += sum(
+                1 for t in tasks
+                if isinstance(t, dict)
+                and str(t.get("verify_state") or "").lower() != "unverified"
+                and (t.get("start_time") or t.get("real_end_time") or t.get("plan_end_time"))
+            )
 
     return {
         "ok": True,

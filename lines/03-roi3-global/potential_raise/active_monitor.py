@@ -1475,6 +1475,11 @@ def query_raise_tasks_range(
         ]
         mats = _build_task_materials(task_mat_reports.get((pid, tid), []), spec_mids, mat_names)
 
+        start_t = str(kmeta.get("start_time") or "")
+        has_task_meta = bool(kmeta) and (bool(start_t) or budget > 0 or duration > 0 or bool(kmeta.get("task_id")))
+        verify_state = "verified" if has_task_meta else "unverified"
+        derived_task_date = start_t[:10] if len(start_t) >= 10 else s_txt
+
         merged_tasks.append({
             "task_id": tid,
             "task_name": str(kmeta.get("task_name") or rep.get("task_name") or f"起量任务 {tid}"),
@@ -1495,7 +1500,10 @@ def query_raise_tasks_range(
             "adjust_material_switch": switch,
             "raise_budget": budget,
             "adjust_duration": duration,
-            "start_time": str(kmeta.get("start_time") or ""),
+            "task_date": derived_task_date,
+            "report_date": s_txt,
+            "verify_state": verify_state,
+            "start_time": start_t,
             "plan_end_time": str(kmeta.get("plan_end_time") or ""),
             "real_end_time": str(kmeta.get("real_end_time") or ""),
             "elapsed_minutes": round(_to_float(kmeta.get("elapsed_minutes")), 1),
@@ -1570,7 +1578,7 @@ def query_raise_tasks_range(
         try:
             from .archive import archive_tasks_to_core
             is_settled = (cur.date() - s_dt).days >= 2
-            archive_tasks_to_core(merged_tasks, now=cur, force_finalized=is_settled)
+            archive_tasks_to_core(merged_tasks, now=cur, query_date=s_txt, force_finalized=is_settled)
         except Exception:
             pass
     return result

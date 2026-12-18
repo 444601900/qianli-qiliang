@@ -246,6 +246,10 @@ def sync_archive_to_bitable(
     to_create: list[dict[str, Any]] = []
     to_update: list[dict[str, Any]] = []
     for r in rows:
+        if not isinstance(r, dict) or not r.get("task_id"):
+            continue
+        if str(r.get("verify_state") or "verified").strip().lower() == "unverified":
+            continue
         rid = str(r.get("bitable_record_id") or "").strip()
         synced_at = str(r.get("bitable_synced_at") or "").strip()
         updated_at = str(r.get("updated_at") or "").strip()
