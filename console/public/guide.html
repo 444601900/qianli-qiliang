@@ -29,15 +29,17 @@
 <section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
 <div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output>
 <p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section>
-<section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">RC8.7</span>　<output id="updateState">正在读取版本…</output></h2>
-<p>从仓库 444601900/qianli-qiliang 获取签名版本。使用 RC8.7 完整版时，公开仓库可直接点击「启用并检查更新」，无需令牌。旧版如仍提示填写令牌，请退出后改用 RC8.7 完整版。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
+<section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">RC8.8</span>　<output id="updateState">正在读取版本…</output></h2>
+<p>从仓库 444601900/qianli-qiliang 获取签名版本。使用 RC8.8 完整版时，公开仓库可直接点击「启用并检查更新」，无需令牌。旧版如仍提示填写令牌，请退出后改用 RC8.8 完整版。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
 <details><summary>私有仓库如何开通只读权限？</summary>
 <ol><li>使用有仓库访问权限的 GitHub 账号，打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建细粒度令牌</a>。</li>
 <li>在 Repository access 选择 Only select repositories，仅勾选 qianli-qiliang。在 Permissions 将 Contents 设为 Read-only，保留默认的 Metadata 读取权限。</li>
 <li>选择有效期，生成后粘贴到下方。请勿填写巨量 Token 或飞书凭据。验证成功后由当前 Windows 用户加密保存。</li></ol></details>
 <label>GitHub 只读令牌（可选）<input id="githubToken" type="password" autocomplete="new-password" placeholder="公开仓库请留空"></label>
 <nav><button class="primary" data-op="updateCheck">启用并检查更新</button><button data-op="updateOff">关闭更新并清除授权</button></nav>
-<p id="updateResult" role="status"></p></section></main>
+<p id="updateResult" role="status"></p>
+<details id="nextNotes" hidden open><summary id="nextTitle"></summary><div id="nextBody" style="white-space:pre-wrap"></div></details>
+<details open><summary>本次更新内容</summary><div id="currentNotes" style="white-space:pre-wrap"></div></details></section></main>
 <footer><span id="msg" role="status">首次使用可先登录巨量工作台，无需预填组织 ID。</span><button class="exit" data-op="exit">退出程序</button></footer>
 <script>
 const $=id=>document.getElementById(id),fields=['ebpId','ownerNoteKeyword','accessToken','appId','appSecret','cardReceiveId','operator'],warnings={listen:'启用真实卡片回调？授权用户确认后将执行起量。',push:'立即扫描并向配置的群发送符合条件的卡片？',schedule:'按指定间隔自动扫描并发送飞书卡片？',exchange:'将应用凭据提交至巨量官方接口并替换本机 Token？',exit:'确定没有正在执行的任务并退出？',disconnect:'确认没有进行中的卡片执行，再断开监听？'}
@@ -78,6 +80,10 @@ setInterval(pollFeishu,2500)
 function renderUpdate(v){
  $('version').textContent=v.version
  $('cloudVersion').textContent=v.version
+ $('currentNotes').textContent=v.releaseNotes||'暂无说明'
+ $('nextNotes').hidden=!v.pending
+ $('nextTitle').textContent=v.pending+' 待安装更新'
+ $('nextBody').textContent=v.pendingNotes||'未附更新说明'
  $('updateLink').textContent=v.pending?'待安装 '+v.pending:'云端更新'
  $('updateState').textContent=v.checking?'正在检查…':v.configured?'已启用自动检查':'未启用'
  $('updateResult').textContent=[v.pending?'下次启动安装 '+v.pending:'',v.message].filter(Boolean).join(' · ')

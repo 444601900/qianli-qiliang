@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path'
 import {spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import * as sql from './kernel/db/index.mjs'
-import {update as cloudUpdate,startChecks,status as updateStatus} from './launcher/bootstrap.mjs'
+import {decode as decodePackage,update as cloudUpdate,startChecks,status as updateStatus} from './launcher/bootstrap.mjs'
 const ui=Object.fromEntries(['guide.html','potential-raise.html','subpage.js','subpage.css','v2-theme.css']
   .map(name=>[name,fs.readFileSync(join(import.meta.dirname,'console/public',name),'utf8')]))
 const root=import.meta.dirname
@@ -174,9 +174,20 @@ async function execute(path,b){
   return out
  }finally{busy=''}
 }
+const releaseNotes="__RELEASE_NOTES__"
+function updateDetails(state){
+ let pendingNotes=''
+ if(state.pending){
+  try{
+   const pkg=decodePackage(fs.readFileSync('data/updates/pending.json'))
+   if('RC8.'+pkg.serial===state.pending&&typeof pkg.notes==='string')pendingNotes=pkg.notes
+  }catch{}
+ }
+ return {...state,releaseNotes,pendingNotes}
+}
 async function setup(b){
  const a=b.op
- if(['updateInfo','updateCheck','updateOff'].includes(a))return cloudUpdate(a,a==='updateCheck'?b.githubToken:'')
+ if(['updateInfo','updateCheck','updateOff'].includes(a))return updateDetails(await cloudUpdate(a,a==='updateCheck'?b.githubToken:''))
  if(a==='feishuStatus')return {link,cli,job,cliBusy,starting}
  if(a==='info'){
   const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
@@ -230,7 +241,7 @@ async function handler(r,res,u){
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:process.env.RAISE_LAUNCHER_ID==='rc87feishu'?'rc87feishu':'legacy'})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:['rc87','rc87feishu','rc88'].includes(process.env.RAISE_LAUNCHER_ID)?process.env.RAISE_LAUNCHER_ID:'legacy'})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){

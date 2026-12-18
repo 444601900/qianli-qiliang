@@ -20,15 +20,19 @@ const git=(...args)=>execFileSync('git',args,{encoding:'utf8'})
 const serial=Number(process.argv[2])
 if(!Number.isSafeInteger(serial)||serial<2)throw Error('Usage: node release.mjs <increasing integer starting at 2>')
 if(git('status','--porcelain').trim())throw Error('Commit reviewed source first')
+const tag='RC8.'+serial
+const sections=git('show','HEAD:CHANGELOG.md').split('## '+tag+'\n')
+const notes=sections.length===2?sections[1].split('\n## ')[0].trim():''
+if(!/^- \S/.test(notes))throw Error('请在 CHANGELOG.md 中填写 '+tag+' 本次更新内容')
 const files={}
 for(const name of JSON.parse(git('show','HEAD:module.json'))){
   const data=git('show','HEAD:'+name)
   if(name.endsWith('.py'))execFileSync('python',['-c','import sys;compile(sys.stdin.buffer.read(),"module","exec")'],{input:data})
   if(name.endsWith('.mjs')||name.endsWith('.js'))execFileSync(process.execPath,['--input-type=module','--check'],{input:data})
-  files[name]=data
+  files[name]=name==='app.mjs'?data.replace('"__RELEASE_NOTES__"',()=>JSON.stringify(notes)):data
 }
 const commit=git('rev-parse','HEAD').trim()
-const payload=gzipSync(JSON.stringify({format:1,serial,commit,files}))
+const payload=gzipSync(JSON.stringify({format:1,serial,commit,notes,files}))
 const signature=sign(null,payload,dp('open',fs.readFileSync(privateFile)))
 if(!verify(null,payload,fs.readFileSync(pub),signature))throw Error('Wrong publisher')
 if(fs.existsSync('channel.json')){
@@ -44,4 +48,5 @@ if(process.argv[3]==='--push'){
   git('add','--','channel.json')
   git('commit','-m','Publish signed RC8.'+serial,'--','channel.json')
   git('push','origin','main')
+  execFileSync('gh',['release','create',tag,'--target',git('rev-parse','HEAD').trim(),'--title','潜力起量独立模块 '+tag,'--prerelease','--notes-file','-'],{input:notes,stdio:['pipe','inherit','inherit']})
 }

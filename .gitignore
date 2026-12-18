@@ -29,3 +29,4 @@
 !/tests/update.mjs
 !/module.json
 !/.agents/rules/project-memory.md
+!/CHANGELOG.md
