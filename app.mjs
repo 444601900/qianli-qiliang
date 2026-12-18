@@ -148,6 +148,38 @@ async function setupTable(login){
   return {message:cli}
  }catch(e){cliBusy=false;cli=e.message;throw e}
 }
+let scan=null,priorProgress=0
+function scanStatus(){
+ if(!scan?.running)return scan
+ const now=Date.now()
+ try{
+  const file='data/runtime/potential_raise/scan-progress.json'
+  const stamp=fs.statSync(file).mtimeMs
+  if(stamp!==priorProgress&&stamp>=scan.started-1000){
+   scan.stage=String(JSON.parse(fs.readFileSync(file,'utf8')).stage||'准备扫描').slice(0,300)
+   scan.changed=stamp
+  }
+ }catch{}
+ return {...scan,seconds:Math.floor((now-scan.started)/1000),quiet:now-(scan.changed||scan.started)>90000}
+}
+function beginScan(source){
+ if(busy||scan?.running)fail('已有操作进行中，请查看进度，不要重复提交')
+ if(link!=='已连接')fail('请先连接飞书')
+ try{priorProgress=fs.statSync('data/runtime/potential_raise/scan-progress.json').mtimeMs}catch{priorProgress=0}
+ const task=scan={source,started:Date.now(),running:true,stage:'正在检查配置'}
+ execute('scan',{confirmed:true,live:true}).then(({body})=>{
+  const a=body.result
+  const sent=a?.sent_cards?.filter(x=>x.send?.ok).length||0
+  task.failed=!body.ok||!!body.preview
+  task.stage=body.preview?'采集不完整，未发卡。'+(body.message||'请查看看板'):
+    !body.ok?String(body.error||'扫描异常，请先核对群消息').slice(0,350):
+    '扫描完成，潜力素材 '+(a?.potential_materials_count??0)+' 条，命中 '+(a?.matched_drama_bundles_count??0)+' 部剧，成功发送 '+sent+' 张卡'
+ }).catch(e=>{task.failed=true;task.stage=e.message}).finally(()=>{
+  task.seconds=Math.floor((Date.now()-task.started)/1000)
+  task.running=false
+ })
+ return {message:'已开始扫描，请查看第 05 步进度',scan:scanStatus()}
+}
 async function execute(path,b){
  if(busy)fail('正在执行 '+busy+'，请稍后再试')
  busy=path
@@ -188,7 +220,7 @@ function updateDetails(state){
 async function setup(b){
  const a=b.op
  if(['updateInfo','updateCheck','updateOff'].includes(a))return updateDetails(await cloudUpdate(a,a==='updateCheck'?b.githubToken:''))
- if(a==='feishuStatus')return {link,cli,job,cliBusy,starting}
+ if(a==='feishuStatus')return {link,cli,job,cliBusy,starting,scan:scanStatus()}
  if(a==='info'){
   const v=await vault('info'),c=cfg(),oe=await pages(19223),nd=await pages(19222)
   const ids=new Set()
@@ -227,10 +259,15 @@ async function setup(b){
   if(link!=='已连接')fail('请先连接飞书')
   const mins=Number(b.mins);if(!(mins>=5&&mins<=1440))fail('间隔应为 5 至 1440 分钟')
   clearInterval(timer);job='每 '+mins+' 分钟扫描并发卡'
-  timer=setInterval(async()=>{try{if(!cfg().enabled)fail('扫描配置已停用');const out=await execute('scan',{confirmed:true,live:true});job=new Date().toLocaleString()+' '+(out.body.ok?'扫描完成':out.body.error)}catch(e){job=e.message}},mins*60000)
+  timer=setInterval(()=>{
+   job='每 '+mins+' 分钟扫描并发卡'
+   try{if(!cfg().enabled)fail('扫描配置已停用');beginScan('定时')}
+   catch(e){job+=' · 本轮跳过，'+e.message}
+  },mins*60000)
   return {message:job}
  }
  if(a==='stop'){clearInterval(timer);timer=null;job='未启用';return {message:'定时扫描已停止'}}
+ if(a==='pushStart')return beginScan('手动')
  if(a==='push')return (await execute('scan',{confirmed:true,live:true})).body
  if(a==='exit'){if(busy||cliBusy)fail('有操作正在执行');stopWS();setTimeout(()=>process.exit(),350);return {message:'已退出，可以关闭页面'}}
  fail('未知操作')
@@ -241,7 +278,7 @@ async function handler(r,res,u){
  if(r.method==='GET'){
   const assets={'/':'guide.html','/p/potential-raise/':'potential-raise.html','/p/potential-raise':'potential-raise.html','/subpage.js':'subpage.js','/subpage.css':'subpage.css','/v2-theme.css':'v2-theme.css'}
   if(Object.hasOwn(assets,path)){const f=assets[path];return reply(res,ui[f],200,f.endsWith('js')?'text/javascript':f.endsWith('css')?'text/css':'text/html')}
-  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:['rc87','rc87feishu','rc88'].includes(process.env.RAISE_LAUNCHER_ID)?process.env.RAISE_LAUNCHER_ID:'legacy'})
+  if(path==='/health')return reply(res,{ok:true,service:'RaiseKit',version:updateStatus().version,launcher:['rc87','rc87feishu','rc88','rc89scan'].includes(process.env.RAISE_LAUNCHER_ID)?process.env.RAISE_LAUNCHER_ID:'legacy'})
   if(path===prefix+'status'){cfg();return reply(res,await board.readPotentialRaiseSnapshot())}
   if(path===prefix+'archive/list'||path===prefix+'archive/stats')return reply(res,await (path.endsWith('list')?board.readPotentialRaiseArchiveList:board.readPotentialRaiseArchiveStats)(Object.fromEntries(u.searchParams)))
  }else if(r.method==='POST'&&r.headers.origin===origin&&r.headers['content-type']?.startsWith('application/json')){

@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潜力起量 · 登录与授权</title>
 <style>
 *{box-sizing:border-box}body{background:#f2f5f6;color:#152d36;margin:0;font:15px/1.7 "Microsoft YaHei",sans-serif}main{max-width:1070px;margin:auto;padding:34px 24px 120px}header,nav,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header{justify-content:space-between;margin-bottom:22px}b{font-size:17px}h1,h2,p{margin:0 0 10px}h1{font-size:32px;letter-spacing:1px}h2{font-size:19px}p,li{color:#49636c}section,article{border-radius:17px;background:white;border:1px solid #dbe4e8;padding:24px;margin-bottom:15px}article{background:#11373d;color:white;border:0}article p{color:#c1dbdd}small,output{font-size:13px;color:#226969;background:#dff4ee;border-radius:7px;padding:4px 10px}strong{font-size:14px;color:#0f7669;margin-right:12px}label{flex:1;min-width:215px;display:block;color:#37535d;font-size:14px}input{font:inherit;border:1px solid #cad7db;border-radius:8px;background:#fafcfd;padding:10px;width:100%;margin:5px 0 10px}button,a{cursor:pointer;color:#0b7168;font:inherit;font-weight:600}button,.go{border:0;padding:9px 15px;background:#e4f2f0;border-radius:9px;text-decoration:none;font-size:14px}.go,button.primary{background:#08766a;color:white}button:hover,.go:hover{filter:brightness(.93)}button:disabled{opacity:.45}summary{cursor:pointer;color:#146861;font-weight:bold}details{padding:14px;background:#f4f8fa;border-radius:10px;margin:14px 0}.warn{color:#985318;background:#fff6e6;padding:10px 14px;border-radius:8px}footer{position:fixed;bottom:0;width:100%;background:white;box-shadow:0 -2px 14px #283e4c10;padding:12px 4vw;display:flex;justify-content:space-between;gap:12px;align-items:center}#msg{max-height:90px;overflow:auto}button.exit{background:#fff1ee;color:#ab4535}nav{margin:8px 0}footer button{white-space:nowrap}.bad{color:#be3e23}
-</style><main><header><b>◈　潜力起量　<small>独立版 · 飞书修复版 <span id="version">RC8</span></small></b><nav><a href="#updates" id="updateLink">云端更新</a><button data-op="info">刷新状态</button><a class="go" href="/p/potential-raise/">打开起量看板 →</a></nav></header>
+</style><main><header><b>◈　潜力起量　<small>独立版 · 扫描进度版 <span id="version">RC8</span></small></b><nav><a href="#updates" id="updateLink">云端更新</a><button data-op="info">刷新状态</button><a class="go" href="/p/potential-raise/">打开起量看板 →</a></nav></header>
 <article><h1>登录与授权</h1><p>按顺序完成首次配置。凭据保存在本机，浏览器窗口与旧版分开。下次启动可直接检查授权状态。</p><output id="status">正在读取本机状态…</output></article>
 <section><h2><strong>01</strong>组织与投放后台</h2><p>先点「登录巨量工作台」，选好组织后回到这里点「刷新状态」。识别到唯一的组织 ID 时会自动填入，请核对后保存。也可手填工作台网址中的 ebpid。负责人关键词应与投放后台项目备注一致，用于限定你名下的项目。</p>
 <div class="row"><label>组织 ID<input id="ebpId" inputmode="numeric" placeholder="工作台 URL 中的 ebpid"></label><label>负责人关键词<input id="ownerNoteKeyword" placeholder="请填写投放后台中的实际备注"></label></div>
@@ -27,10 +27,10 @@
 <section><h2><strong>04</strong>飞书多维表格</h2><p>为应用开通多维表格权限并发布。先保存第 03 步的应用信息，再点「创建或复用配置」，使用个人身份时再点击登录，按终端或浏览器提示授权。机器人身份需给应用授予表格编辑权限。这里只准备登录配置，实际建表请到看板的复盘表设置。</p>
 <nav><button data-op="profile">创建或复用配置</button><button data-op="lark">登录多维表格</button><a href="/p/potential-raise/">进入看板配置复盘表 ↗</a></nav><output id="cli"></output></section>
 <section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
-<div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output>
+<div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output><p id="scanStatus" role="status" hidden></p>
 <p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section>
-<section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">RC8.8</span>　<output id="updateState">正在读取版本…</output></h2>
-<p>从仓库 444601900/qianli-qiliang 获取签名版本。使用 RC8.8 完整版时，公开仓库可直接点击「启用并检查更新」，无需令牌。旧版如仍提示填写令牌，请退出后改用 RC8.8 完整版。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
+<section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">RC8.9</span>　<output id="updateState">正在读取版本…</output></h2>
+<p>从仓库 444601900/qianli-qiliang 获取签名版本。使用 RC8.9 完整版时，公开仓库可直接点击「启用并检查更新」，无需令牌。旧版如仍提示填写令牌，请退出后改用 RC8.9 完整版。启用后每次启动及每 6 小时自动检查。下载完成后，等当前任务结束，点击下方「退出程序」，再打开 RC8 安装更新。</p>
 <details><summary>私有仓库如何开通只读权限？</summary>
 <ol><li>使用有仓库访问权限的 GitHub 账号，打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建细粒度令牌</a>。</li>
 <li>在 Repository access 选择 Only select repositories，仅勾选 qianli-qiliang。在 Permissions 将 Contents 设为 Read-only，保留默认的 Metadata 读取权限。</li>
@@ -45,7 +45,7 @@
 const $=id=>document.getElementById(id),fields=['ebpId','ownerNoteKeyword','accessToken','appId','appSecret','cardReceiveId','operator'],warnings={listen:'启用真实卡片回调？授权用户确认后将执行起量。',push:'立即扫描并向配置的群发送符合条件的卡片？',schedule:'按指定间隔自动扫描并发送飞书卡片？',exchange:'将应用凭据提交至巨量官方接口并替换本机 Token？',exit:'确定没有正在执行的任务并退出？',disconnect:'确认没有进行中的卡片执行，再断开监听？'}
 function say(s,bad=false){$('msg').textContent=s;$('msg').className=bad?'bad':''}
 async function call(op,keys=[]){
- const v=await (await fetch('/setup',{signal:op==='feishuStatus'?AbortSignal.timeout(4000):op.startsWith('update')?AbortSignal.timeout(op==='updateCheck'?55000:5000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,retry:op==="listen"&&$("retry").checked,...Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]))})})).json()
+ const v=await (await fetch('/setup',{signal:op==='pushStart'?AbortSignal.timeout(8000):op==='feishuStatus'?AbortSignal.timeout(4000):op.startsWith('update')?AbortSignal.timeout(op==='updateCheck'?55000:5000):undefined,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,retry:op==="listen"&&$("retry").checked,...Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]))})})).json()
  if(!v.ok)throw Error(v.error||'操作未成功')
  return v
 }
@@ -61,7 +61,20 @@ async function refresh(first=false){
  for(const k of ['cli','job'])$(k).textContent=v[k];$('ws').textContent='卡片监听 · '+v.link
 }
 $('jsonFile').onchange=async e=>{try{const f=e.target.files[0];if(f.size>1048576)throw Error();let v=JSON.parse((await f.text()).replace(/^\uFEFF/,''));v=v.data||v;const t=v.accessToken||v.access_token;if(typeof t!=='string'||!t)throw Error();$('accessToken').value=t;say('已读取 Token，点击保存配置后生效')}catch{say('无法读取，请检查 JSON 中的 accessToken 或 access_token',true)}e.target.value=''}
-let feishuSeq=0
+let feishuSeq=0,posting=false,running=false
+const pushButton=document.querySelector('[data-op="push"]')
+function renderScan(v){
+ if(!v){if(running){running=false;pushButton.disabled=posting;pushButton.textContent='立即扫描并发卡';say('服务已重启，上一轮结果请查看群消息和看板记录',true)}return}
+ const el=$('scanStatus')
+ el.hidden=false
+ el.className=v.failed||v.quiet?'warn':''
+ el.textContent=v.source+'扫描 · '+new Date(v.started).toLocaleTimeString()+' · '+(v.seconds||0)+' 秒 · '+v.stage+(v.quiet?'。超过 90 秒没有新进度，可能仍在等待接口。请勿重复提交。':'')
+ if(v.running||running)say(el.textContent,!!v.failed)
+ running=v.running
+ pushButton.disabled=posting||running
+ pushButton.textContent=running?'扫描中…':'立即扫描并发卡'
+}
+
 async function pollFeishu(){
  const seq=++feishuSeq
  try{
@@ -70,11 +83,15 @@ async function pollFeishu(){
   $('ws').textContent='卡片监听 · '+v.link
   $('cli').textContent=v.cli
   $('job').textContent=v.job
+  renderScan(v.scan)
   if(['监听已启动，连接状态会自动刷新','请按终端或浏览器提示操作'].includes($('msg').textContent)){
    if($('msg').textContent.startsWith('监听')&&v.link!=='连接中')say('卡片监听 · '+v.link,v.link!=='已连接')
    if($('msg').textContent.startsWith('请按')&&!v.cliBusy)say(v.cli)
   }
- }catch{if(seq===feishuSeq)$('ws').textContent='卡片监听 · 无法读取本机状态'}
+ }catch{if(seq===feishuSeq){
+   $('ws').textContent='卡片监听 · 无法读取本机状态'
+   if(running)say('本机连接中断，发卡结果未知。请先核对群消息，勿重复提交。',true)
+  }}
 }
 setInterval(pollFeishu,2500)
 function renderUpdate(v){
@@ -114,6 +131,17 @@ document.onclick=async e=>{
  const op=b.dataset.op;if(warnings[op]&&!confirm(warnings[op]))return
  b.disabled=true;say('正在处理，请稍候…')
  try{
+ if(op==='push'){
+  posting=true
+  try{
+   const v=await call('pushStart')
+   ++feishuSeq
+   renderScan(v.scan)
+  }catch(err){
+   say(err.name==='TimeoutError'||err.name==='TypeError'?'未收到回执，请核对群消息和扫描状态，勿重复提交':err.message,true)
+  }finally{posting=false}
+  return
+ }
  if(op.startsWith('update')){
   if(op==='updateOff'&&!confirm('删除此电脑的 GitHub 授权并取消待安装更新？')){say('已取消');return}
   try{
@@ -135,7 +163,8 @@ document.onclick=async e=>{
  const v=await call(op,op==='save'?fields:op==='exchange'?['oeApp','oeSecret','code']:op==='schedule'?['mins']:[])
  if(op==='save'||op==='exchange')for(const k of ['oeSecret','code','accessToken','appSecret'])$(k).value=''
  say(v.message||'已完成，请检查起量看板');if(op!=='exit')await refresh()
- }catch(err){say(err.message,true)}finally{b.disabled=false}
+ }catch(err){say(err.message,true)}finally{b.disabled=op==='push'&&running}
 }
+pollFeishu()
 refresh(true).catch(e=>say(e.message,true))
 </script></html>

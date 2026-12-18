@@ -767,6 +767,7 @@ def scan_org_materials_gmv(
     line: str = "universal",
     min_gmv: float = cfg.MIN_MATERIAL_GMV_PER_ACCOUNT,
     max_workers: int = cfg.API_MAX_WORKERS,
+    on_progress=None,
     api_get_fn: Callable[..., dict[str, Any]] = oe_api_get,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Concurrently scan material metrics across spending accounts for universal or normal line."""
@@ -789,7 +790,16 @@ def scan_org_materials_gmv(
             return aid, [], str(exc)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
-        for aid, rows, err in pool.map(_one, accounts):
+        futures=[pool.submit(_one,acc) for acc in accounts]
+        last=0
+        failures=0
+        for done,f in enumerate(concurrent.futures.as_completed(futures),1):
+            failures+=int(bool(f.result()[2]))
+            if on_progress and (time.monotonic()-last>=1 or done==len(futures)):
+                on_progress(done,len(futures),failures)
+                last=time.monotonic()
+        for future in futures:
+            aid,rows,err=future.result()
             if err:
                 errors.append({"advertiser_id": aid, "line": line, "error": err})
             else:

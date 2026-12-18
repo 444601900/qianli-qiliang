@@ -185,7 +185,13 @@ def record(name,data):
     tmp.replace(path)
 
 def progress(stage,failed=False):
-    record("scan-progress.json",dict(stage=stage,failed=failed,at=beijing_now().isoformat()))
+    try:
+        record("scan-progress.json",dict(stage=stage,failed=failed,at=beijing_now().isoformat()))
+    except OSError:
+        pass
+
+def report_progress(label):
+    return lambda done,total,failed: progress(f"{label}素材报表已处理 {done}/{total} 户，失败 {failed} 户")
 
 def reason(err):
     s=str(err)
@@ -256,7 +262,7 @@ def run_once(
             univ_source = str(u_res.get("source") or "unknown")
             progress("读取全域素材报表，共 "+str(len(u_res["accounts"]))+" 户")
             u_rows, u_errs = scan_org_materials_gmv(
-                univ_accounts, date_text, token, line="universal", min_gmv=float(live_cfg["minMaterialMetricPerAccount"])
+                univ_accounts, date_text, token, line="universal", on_progress=report_progress("全域"), min_gmv=float(live_cfg["minMaterialMetricPerAccount"])
             )
             raw_rows.extend(u_rows)
             scan_errors.extend(u_errs)
@@ -284,7 +290,7 @@ def run_once(
             norm_source = str(n_res.get("source") or "unknown")
             progress("读取常规素材报表，共 "+str(len(n_res["accounts"]))+" 户")
             n_rows, n_errs = scan_org_materials_gmv(
-                norm_accounts, date_text, token, line="normal", min_gmv=float(live_cfg["minMaterialMetricPerAccount"])
+                norm_accounts, date_text, token, line="normal", on_progress=report_progress("常规"), min_gmv=float(live_cfg["minMaterialMetricPerAccount"])
             )
             raw_rows.extend(n_rows)
             scan_errors.extend(n_errs)
@@ -399,6 +405,7 @@ def run_once(
     except Exception:
         quota_map = {}
 
+    progress(f"核对 {len(owner_projects)} 个项目的同剧素材与在跑任务")
     bundles = match_and_group_by_drama(
         potential,
         owner_projects,
@@ -447,6 +454,7 @@ def run_once(
         warnings.append("仅供查看，未发起量卡。")
         eligible_bundles=[]
     if live and confirmed and eligible_bundles:
+        progress(f"准备向飞书发送 {len(eligible_bundles)} 部剧的起量卡")
         dispatch_mode = str(live_cfg.get("cardDispatchMode") or "digest").strip().lower()
         if dispatch_mode == "digest" and len(eligible_bundles) >= 2:
             expires_at = now + timedelta(minutes=int(live_cfg["cardExpireMinutes"]))
@@ -580,8 +588,9 @@ def run_once(
         cfg.LATEST_REPORT_PATH.parent.mkdir(parents=True,exist_ok=True)
         cfg.LATEST_REPORT_PATH.write_text(json.dumps(report,ensure_ascii=False),"utf8")
         ebp_guard.complete()
-    progress("；".join(warnings) if partial else "扫描完成")
+    delivered=sum(1 for row in sent_cards if (row.get("send") or {}).get("ok"))
     if refresh_active and not partial:
+        progress(f"已成功发送 {delivered} 张卡，正在刷新起量任务")
         try:
             from .active_monitor import refresh_active_raise_monitor
             active_res = refresh_active_raise_monitor(now=now, token=token)
@@ -593,10 +602,12 @@ def run_once(
         except Exception as exc:
             warnings.append(f"刷新素材起量中监控异常: {exc}")
         try:
+            progress(f"已成功发送 {delivered} 张卡，正在检查归档与复盘表同步")
             from .archive import maybe_auto_finalize_and_sync
             maybe_auto_finalize_and_sync(now=now, live_cfg=live_cfg, token=token)
         except Exception as exc:
             warnings.append(f"24h 归档定稿维护异常: {exc}")
+    progress("；".join(warnings) if partial else f"扫描完成，已成功发送 {delivered} 张卡")
     return report
 
 

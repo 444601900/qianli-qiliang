@@ -400,7 +400,7 @@ function runPythonModule(args, { repoRoot = DEFAULT_REPO_ROOT, pythonExe = DEFAU
       try { child.kill(); } catch {}
       const stdout = Buffer.concat(stdoutChunks).toString('utf8');
       const stderr = Buffer.concat(stderrChunks).toString('utf8');
-      resolvePromise({ ok: false, code: -1, stdout, stderr: `${stderr}\ntimeout` });
+      resolvePromise({ ok: false, code: -1, timedOut:true, stdout, stderr: `${stderr}\ntimeout` });
     }, timeoutMs);
     child.stdout?.on('data', (d) => {
       stdoutChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(String(d), 'utf8'));
@@ -470,6 +470,7 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
         args.push('--live', '--confirmed');
       }
       const r = await runPythonModule(args, { ...opts, repoRoot });
+      if(r.timedOut)return {status:504,body:{ok:false,error:'扫描超过 15 分钟。发卡结果未确认，请先核对飞书群和看板记录，不要重复提交。'}};
       if(r.parsed?.limited)return {status:429,body:r.parsed};
       if(r.parsed?.ok===false)return {status:400,body:r.parsed};
       if(r.parsed?.partial)return {status:200,body:{ok:true,preview:true,message:(r.parsed.warnings||[]).join('；')}};

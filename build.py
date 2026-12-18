@@ -30,7 +30,7 @@ def pack(base, output):
     terms = local_terms(base)
 
     files = {name: (ROOT / name).read_text('utf8') for name in json.loads((ROOT / "module.json").read_text())}
-    serial = 8
+    serial = 9
     log = (ROOT / 'CHANGELOG.md').read_text('utf8')
     section = log.split(f'## RC8.{serial}\n')
     if len(section) != 2 or not section[1].strip().startswith('- '):
@@ -62,7 +62,7 @@ def main():
     if hashlib.sha256(args.base.read_bytes()).hexdigest() != BASE_HASH:
         raise ValueError("Original RC7 SHA-256 mismatch")
     payload = ROOT / "build/payload.zip"
-    exe = ROOT / "dist/潜力起量-RC8.8.exe"
+    exe = ROOT / "dist/潜力起量-RC8.9-扫描进度版.exe"
     if args.base.resolve() == exe.resolve():
         raise ValueError("Keep the original RC7 outside dist")
     for path in [payload, exe]:
