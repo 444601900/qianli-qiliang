@@ -87,6 +87,7 @@ def normalize_raise_options(raw_opts: dict[str, Any] | None = None, live_cfg: di
     else:
         stop_existing = False
 
+    is_test_tier = bool(opts.get("is_test_tier") or opts.get("isTestTier"))
     return {
         "adjust_material_switch": sw,
         "budget": budget,
@@ -94,6 +95,7 @@ def normalize_raise_options(raw_opts: dict[str, Any] | None = None, live_cfg: di
         "intensity_label": "放量探索：开启" if sw == "ON" else "放量探索：关闭",
         "existing_task_policy": policy if policy in EXISTING_TASK_POLICY_LABELS else "keep_and_coexist",
         "stop_existing_tasks": stop_existing,
+        "is_test_tier": is_test_tier,
     }
 
 
@@ -632,6 +634,7 @@ def dispatch_manual_raise(
         "aweme_label": aweme_label,
         "existing_task_policy": policy,
         "existing_task_policy_label": EXISTING_TASK_POLICY_LABELS[policy],
+        "is_test_tier": bool(raise_opts.get("is_test_tier") or payload.get("is_test_tier") or payload.get("isTestTier")),
     }
 
     if dispatch_mode == "card":
@@ -674,6 +677,7 @@ def dispatch_manual_raise(
             "status": "pending",
             "manual": True,
             "source": "manual_console",
+            "is_test_tier": bool(raise_opts.get("is_test_tier") or payload.get("is_test_tier") or payload.get("isTestTier")),
             "drama_name": drama,
             "dramas": [drama],
             "bundles": [bundle],
@@ -703,6 +707,7 @@ def dispatch_manual_raise(
         "status": "processing",
         "manual": True,
         "source": "console_manual",
+        "is_test_tier": bool(raise_opts.get("is_test_tier") or payload.get("is_test_tier") or payload.get("isTestTier")),
         "drama_name": drama,
         "dramas": [drama],
         "bundles": [bundle],

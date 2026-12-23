@@ -428,6 +428,53 @@
       .pr-manual-card { padding: 12px; }
       .pr-res-list { min-width: 0; }
     }
+    .pr-drama-group {
+      border: 1px solid var(--pr-line);
+      border-radius: 12px;
+      background: var(--pr-card);
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+    .pr-drama-group-hd {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background: rgba(15, 23, 42, .03);
+      border-bottom: 1px solid var(--pr-line);
+      cursor: pointer;
+    }
+    .pr-drama-group-hd-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .pr-drama-group-body {
+      padding: 12px;
+    }
+    .pr-test-tier-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--pr-mut);
+      cursor: pointer;
+      user-select: none;
+      padding: 2px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--pr-line);
+      background: var(--pr-bg);
+    }
+    .pr-test-tier-toggle.on {
+      color: #6d28d9;
+      border-color: #c4b5fd;
+      background: #f5f3ff;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -523,6 +570,7 @@
       <div class="pr-tabs" role="tablist">
         <button class="pr-tab active" data-tab="pending">同剧命中待起量 <span class="cnt" id="cntPending">0</span></button>
         <button class="pr-tab" data-tab="active">素材起量中 <span class="cnt" id="cntActive">0</span></button>
+        <button class="pr-tab" data-tab="test-active">测剧档实时 <span class="cnt" id="cntTestActive">0</span></button>
         <button class="pr-tab" data-tab="review">起量复盘 <span class="cnt" id="cntReview">0</span></button>
         <button class="pr-tab" data-tab="manual">手动起量发卡</button>
         <button class="pr-tab" data-tab="materials">本组织 全组织潜力素材榜 <span class="cnt" id="cntMat">0</span></button>
@@ -535,6 +583,9 @@
 
     <!-- Panel 1.2: Active Raising Tasks -->
     <section class="pr-panel" id="panel-active"></section>
+
+    <!-- Panel 1.25: Test Tier Raising Tasks -->
+    <section class="pr-panel" id="panel-test-active"></section>
 
     <!-- Panel 1.3: Raise Archive Review -->
     <section class="pr-panel" id="panel-review"></section>
@@ -643,6 +694,11 @@
               </div>
             </div>
             <div id="manExploreHint" style="font-size:11px;color:var(--pr-mut)">当前为常规起量模式；切换为「开启放量探索版」时调控时长最低 3 小时</div>
+            <label class="pr-chk" style="margin-top:6px;display:inline-flex;align-items:center;gap:6px">
+              <input type="checkbox" id="manTestTierChk" />
+              <span>标记为「测剧档」任务（归入「测剧档实时」标签页单独跟踪）</span>
+              <button type="button" class="pr-btn js-man-preset" data-sw="ON" data-budget="300" data-hours="3" data-test-tier="1" style="height:22px;padding:0 8px;font-size:11px;margin-left:4px">一键测剧档 ¥300/3h</button>
+            </label>
           </div>
         </div>
       </div>
@@ -726,6 +782,8 @@
     let curLineFilter = 'all';
     let curActiveFilter = 'active';
     let curActiveSort = 'cost';
+    let curActiveViewMode = 'group';
+    const pendingUncheckedMats = new Map();
     let curActiveQuery = '';
     let activeRefreshing = false;
     let curActiveDatePreset = 'today';
@@ -833,6 +891,7 @@
 
       qs('#cntPending').textContent = (snap.pendingBatches || []).length || (snap.latestBundles || []).length || 0;
       if (qs('#cntActive')) qs('#cntActive').textContent = actCnt;
+      if (qs('#cntTestActive')) qs('#cntTestActive').textContent = Number(sum.activeTestTierCount ?? (actMon.tasks || []).filter((t) => Boolean(t?.is_active) && Boolean(t?.is_test_tier)).length);
       if (qs('#cntReview')) qs('#cntReview').textContent = Number(snap.archiveOverview?.taskCount || reviewStatsData?.overview?.taskCount || 0);
       qs('#cntMat').textContent = (snap.potentialMaterials || []).length || 0;
       qs('#cntHist').textContent = (snap.history || []).length || 0;
@@ -879,6 +938,7 @@
       renderManualAwemeChips();
       renderPending();
       renderActiveTasks();
+      renderTestActiveTasks();
       renderReviewPanel();
       renderMaterials();
       renderHistory();
@@ -936,6 +996,175 @@
             <span>项目当日：</span>${fmtProjMetricsInline(t)}
           </div>
         </div>`;
+    }
+
+    function renderActiveCardHtml(t, { isTodayMode = true, sDate = '', eDate = '' } = {}) {
+      const isAct = Boolean(t.is_active);
+      const rawSw = String(t.adjust_material_switch || '').toUpperCase();
+      const hasBudget = Number(t.raise_budget || 0) > 0;
+      const swOn = rawSw === 'ON';
+      const isTt = Boolean(t.is_test_tier);
+      const remMin = Number(t.remaining_minutes || 0);
+      const remTxt = remMin >= 60 ? `${Math.floor(remMin / 60)}h${Math.round(remMin % 60)}m` : `${Math.round(remMin)}m`;
+      const roiVal = Number(t.roi_24h || 0);
+      const roiColor = roiVal >= 1.0 ? 'var(--pr-ok)' : (roiVal >= 0.7 ? 'var(--pr-warn)' : (Number(t.stat_cost || 0) > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
+      const progPct = Math.max(0, Math.min(100, Number(t.budget_progress_pct || 0)));
+      const rateModeLabel = t.rate_mode === '30m_x2' ? '30m×2' : (t.rate_mode === 'avg' ? '均值' : '预热');
+      const mats = Array.isArray(t.materials) ? t.materials : [];
+      const topMats = mats.slice(0, 3);
+      const restMats = mats.slice(3);
+      const startFull = String(t.start_time || '').trim().slice(0, 16);
+      const rawEnd = String(t.real_end_time || t.plan_end_time || '').trim().slice(0, 16);
+      const endPrefix = isAct ? '预计 ' : '';
+      const shortStart = startFull ? startFull.slice(5) : '';
+      const shortEnd = rawEnd ? (startFull && rawEnd.slice(0, 10) === startFull.slice(0, 10) ? rawEnd.slice(11, 16) : rawEnd.slice(5)) : '';
+      const timeRangeLabel = shortStart ? `${shortStart}→${shortEnd || '—'}` : (isTodayMode ? '—' : `${sDate.slice(5)}~${eDate.slice(5)}`);
+      const stUp = String(t.status || '').toUpperCase();
+      const stBadgeCls = isAct ? 'ok' : (stUp === 'DELETED' ? 'err' : ((stUp === 'TERMINAL' || stUp === 'TERMINATED' || stUp === 'STOP') ? 'warn' : ''));
+      const endReasons = Array.isArray(t.end_reasons) && t.end_reasons.length ? ` · ${t.end_reasons.join(' / ')}` : '';
+      const modeBadgeHtml = rawSw
+        ? `<span class="pr-badge ${swOn ? 'both' : 'univ'}">${swOn ? '放量探索 ON' : '常规起量'}</span>`
+        : `<span class="pr-badge">历史起量</span>`;
+      return `
+        <article class="pr-active-card ${isAct ? 'is-live' : ''}">
+          <div class="pr-preview-top">
+            <div style="min-width:0">
+              <div class="pr-drama-name" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.drama_name || '-')}${t.aweme_name ? ` · ${esc(t.aweme_name)}` : ''}</div>
+              <div style="font-size:11px;color:var(--pr-mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.project_name)}">${esc(t.project_name || t.project_id)}</div>
+            </div>
+            <span class="pr-badge ${stBadgeCls}">
+              ${isAct ? `<span class="pr-pulse-dot"></span> 调控中 · 剩 ${esc(remTxt)}` : esc(t.status_label || '已结束')}
+            </span>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+            ${modeBadgeHtml}
+            ${hasBudget ? `<span class="pr-badge">${fmtMoney(t.raise_budget || 0)} / ${Number(t.adjust_duration || 0)}h</span>` : ''}
+            ${t.source === 'manual_backend' ? '<span class="pr-badge norm">后台手工</span>' : ''}
+            <span class="mono copy-id" data-copy="${esc(t.project_id)}" style="font-size:11px" title="点击复制项目 ID">项目 ${esc(String(t.project_id || '').slice(-8))}</span>
+          </div>
+          <div class="pr-proj-bar">
+            <span>${isTodayMode ? '项目当日大盘' : '项目区间大盘'}</span>
+            <span>${fmtProjMetricsInline(t)}</span>
+          </div>
+          <div class="pr-proj-bar" style="font-size:11px">
+            <span>调控时间</span>
+            <span class="mono">开始 ${esc(startFull || '—')} · ${esc(endPrefix)}结束 ${esc(rawEnd || '—')}</span>
+          </div>
+          <div class="pr-preview-metrics">
+            <div>
+              <span>任务消耗</span>
+              <strong>${fmtMoney(t.stat_cost || 0)}</strong>
+              ${hasBudget ? `<div class="pr-active-prog"><div class="pr-active-prog-bar" style="width:${progPct}%"></div></div><div style="font-size:10px;color:var(--pr-mut);margin-top:2px">消化 ${progPct.toFixed(0)}%</div>` : `<div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${isTodayMode ? '—' : '区间累计'}</div>`}
+            </div>
+            <div>
+              <span>24h 全域 GMV</span>
+              <strong>${fmtMoney(t.billing_gmv_24h || 0)}</strong>
+              <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">展示 ${Number(t.show_cnt || 0).toLocaleString('zh-CN')}</div>
+            </div>
+            <div>
+              <span>任务 24h ROI</span>
+              <strong style="color:${roiColor}">${roiVal.toFixed(2)}</strong>
+              <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">点击 ${Number(t.click_cnt || 0).toLocaleString('zh-CN')} (${(Number(t.ctr || 0) * 100).toFixed(1)}%)</div>
+            </div>
+            <div>
+              <span>消耗时速 (${rateModeLabel})</span>
+              <strong style="color:var(--pr-warn)">${fmtMoney(t.estimated_hourly_cost || 0)}/h</strong>
+              <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${esc(timeRangeLabel)}</div>
+            </div>
+          </div>
+          <div class="pr-card-mats">
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pr-mut)">
+              <span>本次起量实际素材（${mats.length} 条）</span>
+              <span>消耗 · 24h GMV · ROI · 时速</span>
+            </div>
+            ${topMats.length ? topMats.map((m) => fmtMatRowHtml(m, true)).join('') : '<div style="font-size:11.5px;color:var(--pr-mut)">暂无素材明细</div>'}
+            ${restMats.length ? `<details style="font-size:11px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${restMats.length} 条素材</summary><div style="display:flex;flex-direction:column;gap:5px;margin-top:5px">${restMats.map((m) => fmtMatRowHtml(m, true)).join('')}</div></details>` : ''}
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--pr-line);font-size:11px;color:var(--pr-mut)">
+            <span class="mono copy-id" data-copy="${esc(t.task_id)}" title="点击复制任务 ID">任务 ${esc(String(t.task_id || '').slice(-8))}${esc(endReasons)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              ${renderDeleteQuotaBadge(t.project_id)}
+              <label class="pr-test-tier-toggle ${isTt ? 'on' : ''}" title="勾选后归入「测剧档实时」标签页单独跟踪">
+                <input type="checkbox" class="js-toggle-test-tier" data-tid="${esc(t.task_id)}" ${isTt ? 'checked' : ''} style="margin:0" />
+                <span>测剧档</span>
+              </label>
+              ${isAct ? `<button type="button" class="pr-btn ghost-danger js-stop-active" data-pid="${esc(t.project_id)}" data-tid="${esc(t.task_id)}" data-drama="${esc(t.drama_name || '')}" style="height:26px;padding:0 10px;font-size:11.5px">提前关停</button>` : ''}
+            </div>
+          </div>
+        </article>`;
+    }
+
+    function renderActiveListGroupedOrFlat(list, opts) {
+      if (curActiveViewMode !== 'group') {
+        return `<div class="pr-active-grid">${list.map((t) => renderActiveCardHtml(t, opts)).join('')}</div>`;
+      }
+      const groups = new Map();
+      for (const t of list) {
+        const key = String(t.drama_name || '未知剧目').trim() || '未知剧目';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(t);
+      }
+      const ordered = [...groups.entries()].sort((a, b) => {
+        const ca = a[1].reduce((s, x) => s + Number(x.stat_cost || 0), 0);
+        const cb = b[1].reduce((s, x) => s + Number(x.stat_cost || 0), 0);
+        return cb - ca;
+      });
+      return ordered.map(([drama, items]) => {
+        const gCost = items.reduce((s, x) => s + Number(x.stat_cost || 0), 0);
+        const gGmv = items.reduce((s, x) => s + Number(x.billing_gmv_24h || 0), 0);
+        const gRoi = gCost > 0 ? gGmv / gCost : 0;
+        const gLive = items.filter((x) => Boolean(x.is_active)).length;
+        const rClr = gRoi >= 1.0 ? 'var(--pr-ok)' : (gRoi >= 0.7 ? 'var(--pr-warn)' : (gCost > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
+        return `
+          <details class="pr-drama-group" open>
+            <summary class="pr-drama-group-hd">
+              <div class="pr-drama-group-hd-title">
+                <span>${esc(drama)}</span>
+                <span class="pr-badge ${gLive > 0 ? 'ok' : ''}">${gLive > 0 ? `在跑 ${gLive} / 共 ${items.length}` : `共 ${items.length} 个`}</span>
+              </div>
+              <div style="font-size:12px;color:var(--pr-mut);display:flex;gap:12px;flex-wrap:wrap">
+                <span>消耗 <strong style="color:var(--pr-fg)">${fmtMoney(gCost)}</strong></span>
+                <span>24h GMV <strong style="color:var(--pr-fg)">${fmtMoney(gGmv)}</strong></span>
+                <span>ROI <strong style="color:${rClr}">${gRoi.toFixed(2)}</strong></span>
+              </div>
+            </summary>
+            <div class="pr-drama-group-body">
+              <div class="pr-active-grid">${items.map((t) => renderActiveCardHtml(t, opts)).join('')}</div>
+            </div>
+          </details>`;
+      }).join('');
+    }
+
+    function renderTestActiveTasks() {
+      const box = qs('#panel-test-active');
+      if (!box) return;
+      const mon = snap?.activeRaiseMonitor || {};
+      const allTasks = Array.isArray(mon.tasks) ? mon.tasks : [];
+      const ttTasks = allTasks.filter((t) => Boolean(t?.is_test_tier));
+      const ttLive = ttTasks.filter((t) => Boolean(t?.is_active));
+      const sumC = ttTasks.reduce((s, t) => s + Number(t?.stat_cost || 0), 0);
+      const sumG = ttTasks.reduce((s, t) => s + Number(t?.billing_gmv_24h || 0), 0);
+      const roi = sumC > 0 ? sumG / sumC : 0;
+      const hd = `
+        <div class="pr-preview-hd" style="gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>测剧档实时监控</strong>
+            <span class="pr-badge both">在跑 ${ttLive.length} · 今日共 ${ttTasks.length}</span>
+            <div class="pr-seg js-view-mode-seg">
+              <button type="button" data-vm="group" class="${curActiveViewMode === 'group' ? 'active' : ''}">按剧目分组</button>
+              <button type="button" data-vm="flat" class="${curActiveViewMode === 'flat' ? 'active' : ''}">平铺</button>
+            </div>
+          </div>
+          <div style="font-size:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span>累计消耗 <strong>${fmtMoney(sumC)}</strong> · 24h GMV <strong>${fmtMoney(sumG)}</strong> · ROI <strong>${roi.toFixed(2)}</strong></span>
+            <button type="button" class="pr-btn primary js-tt-refresh">即时刷新起量数据</button>
+          </div>
+        </div>`;
+      if (!ttTasks.length) {
+        box.innerHTML = hd + '<div class="pr-empty">暂无标记为「测剧档」的实时任务（可在「手动起量发卡」勾选测剧档，或在「素材起量中」任务卡片右下角勾选「测剧档」归入此栏）</div>';
+        return;
+      }
+      box.innerHTML = hd + renderActiveListGroupedOrFlat(ttTasks, { isTodayMode: true });
     }
 
     function renderActiveTasks() {
@@ -1048,6 +1277,10 @@
               <option value="remaining" ${curActiveSort === 'remaining' ? 'selected' : ''}>按剩余时间升序</option>
             </select>
             <input class="pr-input" id="activeSearchInput" value="${esc(curActiveQuery)}" placeholder="搜索剧名 / 抖音号 / 项目ID…" style="width:190px;height:28px;font-size:12px" />
+            <div class="pr-seg js-view-mode-seg">
+              <button type="button" data-vm="group" class="${curActiveViewMode === 'group' ? 'active' : ''}">按剧目分组</button>
+              <button type="button" data-vm="flat" class="${curActiveViewMode === 'flat' ? 'active' : ''}">平铺</button>
+            </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">
             <span>在跑消耗 <strong>${fmtMoney(mon.active_total_cost || 0)}</strong> · 24h GMV <strong>${fmtMoney(mon.active_total_gmv_24h || 0)}</strong> · 平均 ROI <strong>${Number(mon.active_avg_roi_24h || 0).toFixed(2)}</strong></span>
@@ -1100,97 +1333,7 @@
         return;
       }
 
-      box.innerHTML = toolbar + `
-        <div class="pr-active-grid">
-          ${list.map((t) => {
-            const isAct = Boolean(t.is_active);
-            const rawSw = String(t.adjust_material_switch || '').toUpperCase();
-            const hasBudget = Number(t.raise_budget || 0) > 0;
-            const swOn = rawSw === 'ON';
-            const remMin = Number(t.remaining_minutes || 0);
-            const remTxt = remMin >= 60 ? `${Math.floor(remMin / 60)}h${Math.round(remMin % 60)}m` : `${Math.round(remMin)}m`;
-            const roiVal = Number(t.roi_24h || 0);
-            const roiColor = roiVal >= 1.0 ? 'var(--pr-ok)' : (roiVal >= 0.7 ? 'var(--pr-warn)' : (Number(t.stat_cost || 0) > 0 ? 'var(--pr-bad)' : 'var(--pr-mut)'));
-            const progPct = Math.max(0, Math.min(100, Number(t.budget_progress_pct || 0)));
-            const rateModeLabel = t.rate_mode === '30m_x2' ? '30m×2' : (t.rate_mode === 'avg' ? '均值' : '预热');
-            const mats = Array.isArray(t.materials) ? t.materials : [];
-            const topMats = mats.slice(0, 3);
-            const restMats = mats.slice(3);
-            const startFull = String(t.start_time || '').trim().slice(0, 16);
-            const rawEnd = String(t.real_end_time || t.plan_end_time || '').trim().slice(0, 16);
-            const endPrefix = isAct ? '预计 ' : '';
-            const shortStart = startFull ? startFull.slice(5) : '';
-            const shortEnd = rawEnd ? (startFull && rawEnd.slice(0, 10) === startFull.slice(0, 10) ? rawEnd.slice(11, 16) : rawEnd.slice(5)) : '';
-            const timeRangeLabel = shortStart ? `${shortStart}→${shortEnd || '—'}` : (isTodayMode ? '—' : `${sDate.slice(5)}~${eDate.slice(5)}`);
-            const stUp = String(t.status || '').toUpperCase();
-            const stBadgeCls = isAct ? 'ok' : (stUp === 'DELETED' ? 'err' : ((stUp === 'TERMINAL' || stUp === 'TERMINATED' || stUp === 'STOP') ? 'warn' : ''));
-            const endReasons = Array.isArray(t.end_reasons) && t.end_reasons.length ? ` · ${t.end_reasons.join(' / ')}` : '';
-            const modeBadgeHtml = rawSw
-              ? `<span class="pr-badge ${swOn ? 'both' : 'univ'}">${swOn ? '放量探索 ON' : '常规起量'}</span>`
-              : `<span class="pr-badge">历史起量</span>`;
-            return `
-              <article class="pr-active-card ${isAct ? 'is-live' : ''}">
-                <div class="pr-preview-top">
-                  <div style="min-width:0">
-                    <div class="pr-drama-name" style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.drama_name || '-')}${t.aweme_name ? ` · ${esc(t.aweme_name)}` : ''}</div>
-                    <div style="font-size:11px;color:var(--pr-mut);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.project_name)}">${esc(t.project_name || t.project_id)}</div>
-                  </div>
-                  <span class="pr-badge ${stBadgeCls}">
-                    ${isAct ? `<span class="pr-pulse-dot"></span> 调控中 · 剩 ${esc(remTxt)}` : esc(t.status_label || '已结束')}
-                  </span>
-                </div>
-                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
-                  ${modeBadgeHtml}
-                  ${hasBudget ? `<span class="pr-badge">${fmtMoney(t.raise_budget || 0)} / ${Number(t.adjust_duration || 0)}h</span>` : ''}
-                  ${t.source === 'manual_backend' ? '<span class="pr-badge norm">后台手工</span>' : ''}
-                  <span class="mono copy-id" data-copy="${esc(t.project_id)}" style="font-size:11px" title="点击复制项目 ID">项目 ${esc(String(t.project_id || '').slice(-8))}</span>
-                </div>
-                <div class="pr-proj-bar">
-                  <span>${isTodayMode ? '项目当日大盘' : '项目区间大盘'}</span>
-                  <span>${fmtProjMetricsInline(t)}</span>
-                </div>
-                <div class="pr-proj-bar" style="font-size:11px">
-                  <span>调控时间</span>
-                  <span class="mono">开始 ${esc(startFull || '—')} · ${esc(endPrefix)}结束 ${esc(rawEnd || '—')}</span>
-                </div>
-                <div class="pr-preview-metrics">
-                  <div>
-                    <span>任务消耗</span>
-                    <strong>${fmtMoney(t.stat_cost || 0)}</strong>
-                    ${hasBudget ? `<div class="pr-active-prog"><div class="pr-active-prog-bar" style="width:${progPct}%"></div></div><div style="font-size:10px;color:var(--pr-mut);margin-top:2px">消化 ${progPct.toFixed(0)}%</div>` : `<div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${isTodayMode ? '—' : '区间累计'}</div>`}
-                  </div>
-                  <div>
-                    <span>24h 全域 GMV</span>
-                    <strong>${fmtMoney(t.billing_gmv_24h || 0)}</strong>
-                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">展示 ${Number(t.show_cnt || 0).toLocaleString('zh-CN')}</div>
-                  </div>
-                  <div>
-                    <span>任务 24h ROI</span>
-                    <strong style="color:${roiColor}">${roiVal.toFixed(2)}</strong>
-                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">点击 ${Number(t.click_cnt || 0).toLocaleString('zh-CN')} (${(Number(t.ctr || 0) * 100).toFixed(1)}%)</div>
-                  </div>
-                  <div>
-                    <span>消耗时速 (${rateModeLabel})</span>
-                    <strong style="color:var(--pr-warn)">${fmtMoney(t.estimated_hourly_cost || 0)}/h</strong>
-                    <div style="font-size:10px;color:var(--pr-mut);margin-top:4px">${esc(timeRangeLabel)}</div>
-                  </div>
-                </div>
-                <div class="pr-card-mats">
-                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pr-mut)">
-                    <span>本次起量实际素材（${mats.length} 条）</span>
-                    <span>消耗 · 24h GMV · ROI · 时速</span>
-                  </div>
-                  ${topMats.length ? topMats.map((m) => fmtMatRowHtml(m, true)).join('') : '<div style="font-size:11.5px;color:var(--pr-mut)">暂无素材明细</div>'}
-                  ${restMats.length ? `<details style="font-size:11px;color:var(--pr-mut)"><summary style="cursor:pointer">展开其余 ${restMats.length} 条素材</summary><div style="display:flex;flex-direction:column;gap:5px;margin-top:5px">${restMats.map((m) => fmtMatRowHtml(m, true)).join('')}</div></details>` : ''}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:6px;border-top:1px solid var(--pr-line);font-size:11px;color:var(--pr-mut)">
-                  <span class="mono copy-id" data-copy="${esc(t.task_id)}" title="点击复制任务 ID">任务 ${esc(String(t.task_id || '').slice(-8))}${esc(endReasons)}</span>
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${renderDeleteQuotaBadge(t.project_id)}</div>
-                  ${isAct ? `<button type="button" class="pr-btn ghost-danger js-stop-active" data-pid="${esc(t.project_id)}" data-tid="${esc(t.task_id)}" data-drama="${esc(t.drama_name || '')}" style="height:26px;padding:0 10px;font-size:11.5px">提前关停</button>` : ''}
-                </div>
-              </article>`;
-          }).join('')}
-        </div>`;
+      box.innerHTML = toolbar + renderActiveListGroupedOrFlat(list, { isTodayMode, sDate, eDate });
     }
 
     function getProjectDeleteQuota(pid, fallbackCount = 0) {
@@ -1505,27 +1648,32 @@
             <div class="pr-drama-body">
               <div style="grid-column:1/-1">${renderDramaHistoryInline(b.drama_name || entry.drama_name)}</div>
               <div class="pr-subbox">
-                <div class="pr-subbox-hd"><span>本组织 全组织潜力素材信号（同剧 Top5 王牌选材）</span><span>消耗 · GMV / ROI · 时速</span></div>
+                <div class="pr-subbox-hd"><span>本组织 全组织潜力素材信号（勾选保留要起量的素材）</span><span>消耗 · GMV / ROI · 时速</span></div>
                 ${pots.slice(0, 5).map((p) => {
                   const hasU = (p.lines || []).includes('universal') || Number(p.org_gmv_today || 0) > 0 || Number(p.org_roi_today || 0) > 0;
                   const subLine = hasU
                     ? `GMV ${fmtMoney(p.org_gmv_today || 0)} · ROI ${Number(p.org_roi_today || 0).toFixed(2)} · ${fmtMoney(p.gmv_1h_delta || 0)}/h`
                     : `${fmtMoney(p.gmv_1h_delta || 0)}/h`;
+                  const uncheckedMatsSet = pendingUncheckedMats.get(String(entry.ticket || '')) || null;
+                  const matChecked = !(uncheckedMatsSet && uncheckedMatsSet.has(String(p.material_id || '')));
                   return `
-                  <div class="pr-item-row">
-                    <div class="pr-item-main">
-                      <div class="pr-item-name">${esc((p.material_name || p.material_id || '').slice(0, 52))}</div>
-                      <div class="pr-item-meta">
-                        <span class="mono copy-id" data-copy="${esc(p.material_id)}">${esc(p.material_id)}</span>
-                        <span>${p.account_count || 1} 户</span>
-                        ${(p.hit_tags || []).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join('')}
+                  <label class="pr-item-row" style="cursor:pointer">
+                    <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
+                      <input type="checkbox" class="js-mat-chk" data-ticket="${esc(entry.ticket)}" value="${esc(p.material_id)}" ${matChecked ? 'checked' : ''} ${isProc ? 'disabled' : ''} style="margin-top:3px" />
+                      <div class="pr-item-main">
+                        <div class="pr-item-name">${esc((p.material_name || p.material_id || '').slice(0, 52))}</div>
+                        <div class="pr-item-meta">
+                          <span class="mono copy-id" data-copy="${esc(p.material_id)}">${esc(p.material_id)}</span>
+                          <span>${p.account_count || 1} 户</span>
+                          ${(p.hit_tags || []).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join('')}
+                        </div>
                       </div>
                     </div>
                     <div class="pr-num-col">
                       <div class="pr-num-main">${fmtMoney(p.org_cost_today || p.org_score_today || 0)}</div>
                       <div class="pr-num-sub">${subLine}</div>
                     </div>
-                  </div>`;
+                  </label>`;
                 }).join('')}
               </div>
               <div class="pr-subbox">
@@ -2024,7 +2172,7 @@
     async function switchTab(tabName) {
       qsa('.pr-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabName));
       qsa('.pr-panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tabName));
-      if (tabName === 'active') {
+      if (tabName === 'active' || tabName === 'test-active') {
         const mon = snap?.activeRaiseMonitor || {};
         const genTs = Date.parse(mon.generated_at || '');
         const stale = !Number.isFinite(genTs) || (Date.now() - genTs) > 180 * 1000;
@@ -2052,8 +2200,10 @@
         subjectKeyword: String(qs('#manSubjectKw').value || '').trim(),
         existingTaskPolicy: policy,
         skipActiveTask: policy === 'skip',
+        isTestTier: Boolean(qs('#manTestTierChk')?.checked),
         raiseOptions: {
           adjustMaterialSwitch: sw,
+          isTestTier: Boolean(qs('#manTestTierChk')?.checked),
           budget: Number(qs('#manBudget').value) || (sw === 'ON' ? Number(snap?.config?.exploreRaiseBudget ?? 1000) : Number(snap?.config?.raiseBudget ?? 128888)),
           hours: Number(qs('#manHours').value) || (sw === 'ON' ? Number(snap?.config?.exploreRaiseHours ?? 3) : Number(snap?.config?.raiseHours ?? 3)),
           existingTaskPolicy: policy,
@@ -2130,6 +2280,13 @@
         renderActiveTasks();
         return;
       }
+      const vmBtn = ev.target.closest('.js-view-mode-seg button[data-vm]');
+      if (vmBtn) {
+        curActiveViewMode = vmBtn.dataset.vm;
+        renderActiveTasks();
+        renderTestActiveTasks();
+        return;
+      }
       const dbtn = ev.target.closest('#activeDateSeg button[data-adp]');
       if (dbtn) {
         const preset = dbtn.dataset.adp;
@@ -2204,10 +2361,66 @@
         }
       }
     });
-    qs('#panel-active')?.addEventListener('change', (ev) => {
+    qs('#panel-active')?.addEventListener('change', async (ev) => {
       if (ev.target?.id === 'activeSortSel') {
         curActiveSort = ev.target.value;
         renderActiveTasks();
+        return;
+      }
+      const ttChk = ev.target.closest('.js-toggle-test-tier');
+      if (ttChk) {
+        const tid = ttChk.dataset.tid || '';
+        const enabled = Boolean(ttChk.checked);
+        const res = await apiPost('/api/potential-raise/active/test-tier', { taskId: tid, enabled });
+        if (res.ok) {
+          toast(enabled ? '已归入「测剧档实时」' : '已移出「测剧档实时」');
+          await load();
+        } else {
+          ttChk.checked = !enabled;
+          toast(res.data?.error || '测剧档标记失败');
+        }
+      }
+    });
+    qs('#panel-test-active')?.addEventListener('click', async (ev) => {
+      const vmBtn = ev.target.closest('.js-view-mode-seg button[data-vm]');
+      if (vmBtn) {
+        curActiveViewMode = vmBtn.dataset.vm;
+        renderActiveTasks();
+        renderTestActiveTasks();
+        return;
+      }
+      if (ev.target.closest('.js-tt-refresh')) {
+        await triggerActiveRefresh(true);
+        return;
+      }
+      const stopBtn = ev.target.closest('.js-stop-active');
+      if (stopBtn) {
+        const pid = stopBtn.dataset.pid || '';
+        const tid = stopBtn.dataset.tid || '';
+        const drama = stopBtn.dataset.drama || pid;
+        if (!window.confirm(`确认提前关停《${drama}》测剧档项目 ${pid} 的起量任务 ${tid || ''}？`)) return;
+        stopBtn.disabled = true;
+        try {
+          const res = await apiPost('/api/potential-raise/active/stop', { projectId: pid, taskId: tid });
+          toast(res.ok ? `已关停项目 ${pid} 的起量任务` : (res.data?.error || '关停失败'));
+          await load();
+        } finally {
+          stopBtn.disabled = false;
+        }
+      }
+    });
+    qs('#panel-test-active')?.addEventListener('change', async (ev) => {
+      const ttChk = ev.target.closest('.js-toggle-test-tier');
+      if (!ttChk) return;
+      const tid = ttChk.dataset.tid || '';
+      const enabled = Boolean(ttChk.checked);
+      const res = await apiPost('/api/potential-raise/active/test-tier', { taskId: tid, enabled });
+      if (res.ok) {
+        toast(enabled ? '已归入「测剧档实时」' : '已移出「测剧档实时」');
+        await load();
+      } else {
+        ttChk.checked = !enabled;
+        toast(res.data?.error || '测剧档标记失败');
       }
     });
     qs('#panel-active')?.addEventListener('input', (ev) => {
@@ -2302,6 +2515,7 @@
       qs('#manExploreSwitch').value = btn.dataset.sw;
       qs('#manBudget').value = btn.dataset.budget;
       qs('#manHours').value = btn.dataset.hours;
+      if (qs('#manTestTierChk')) qs('#manTestTierChk').checked = btn.dataset.testTier === '1';
       qs('#manExploreSwitch').dispatchEvent(new Event('change'));
     }));
     qs('#manPreviewBtn').addEventListener('click', async () => {
@@ -2467,6 +2681,18 @@
       pendingDrafts.set(ticket, { sw, stopOld, budget: Number(inpB.value), hours: Number(inpH.value) });
     });
     qs('#panel-pending').addEventListener('change', (ev) => {
+      const matChk = ev.target.closest('.js-mat-chk');
+      if (matChk) {
+        const ticket = String(matChk.dataset.ticket || '');
+        const mid = String(matChk.value || '');
+        if (ticket && mid) {
+          let set = pendingUncheckedMats.get(ticket);
+          if (!set) { set = new Set(); pendingUncheckedMats.set(ticket, set); }
+          if (matChk.checked) set.delete(mid);
+          else set.add(mid);
+        }
+        return;
+      }
       const projChk = ev.target.closest('.js-proj-chk');
       if (!projChk) return;
       const ticket = String(projChk.dataset.ticket || '');
@@ -2493,6 +2719,9 @@
         const ticket = btnConfirm.dataset.ticket;
         const pids = qsa(`.js-proj-chk[data-ticket="${ticket}"]:checked`).map((c) => c.value);
         if (!pids.length) return toast('请至少勾选 1 个项目');
+        const matChks = qsa(`.js-mat-chk[data-ticket="${ticket}"]`);
+        const mids = matChks.length ? matChks.filter((c) => c.checked).map((c) => c.value) : [];
+        if (matChks.length && !mids.length) return toast('请至少勾选 1 条素材');
         const card = btnConfirm.closest('.pr-drama-card');
         const chk = card?.querySelector('.js-pend-explore');
         const chkStop = card?.querySelector('.js-pend-stop-old');
@@ -2518,10 +2747,11 @@
           action: 'confirm',
           ticket,
           projectIds: pids,
+          ...(mids.length ? { materialIds: mids } : {}),
           raiseOptions: { adjustMaterialSwitch: sw, budget, hours, stopExistingTasks: stopOld },
         });
         toast(res.ok ? `已提交 ${pids.length} 个项目起量（飞书群卡已同步）` : `${res.data?.error || '提交失败'}`);
-        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); }
+        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); pendingUncheckedMats.delete(ticket); }
         await load();
         return;
       }

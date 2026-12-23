@@ -33,6 +33,8 @@ DEFAULTS: dict[str, Any] = {
     "raiseIntensitySwitch": "OFF",
     "exploreRaiseBudget": 1000.0,
     "exploreRaiseHours": 3.0,
+    "testTierBudget": 300.0,
+    "testTierHours": 3.0,
     "existingTaskPolicy": "keep_and_coexist",
     "stopExistingTasksOnCreate": False,
     "dramaCooldownMinutes": 60,
@@ -51,6 +53,11 @@ DEFAULTS: dict[str, Any] = {
     "bitableUrl": "",
     "bitableAutoSync": False,
     "bitableSyncIdentity": "user",
+    "endNotifyEnabled": True,
+    "endNotifyTarget": "dm",
+    "endNotifyReceiveId": "",
+    "endNotifyScope": "all",
+    "endNotifyMinCost": 0.0,
 }
 
 # 巨量官方只读 Token 路径（严格只读，绝不在此模块刷新）
@@ -107,6 +114,8 @@ ACTIVE_RAISE_CACHE_PATH = RUNTIME_DIR / "active_raise_cache.json"
 ACTIVE_RAISE_SNAPSHOTS_PATH = RUNTIME_DIR / "active_raise_snapshots.json"
 ACTIVE_RAISE_RANGE_CACHE_DIR = RUNTIME_DIR / "range_cache"
 ARCHIVE_FINALIZE_STATE_PATH = RUNTIME_DIR / "archive_finalize_state.json"
+ENDED_CARD_STATE_PATH = RUNTIME_DIR / "ended_card_state.json"
+FEISHU_NOTIFY_JSON_PATH = REPO_ROOT / "config" / "feishu-notify.json"
 
 
 def load_live_config(config_path: Path | None = None) -> dict[str, Any]:

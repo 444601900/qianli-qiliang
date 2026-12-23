@@ -5,8 +5,14 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 from . import config as cfg
+
+
+def _short_subject_label(company: str) -> str:
+    txt = str(company or "").strip()
+    return txt[:8] if len(txt) > 8 else txt
 
 
 EXPLORE_PRESET_TIERS: tuple[tuple[str, int, int], ...] = (
@@ -1081,6 +1087,370 @@ def build_drama_history_flip_card(
             "title": {"tag": "plain_text", "content": f"📊 近{days}日历史起量复盘｜{drama}"},
             "subtitle": {"tag": "plain_text", "content": f"共 {len(valid)} 次起量 · 消耗 ¥{total_cost:,.0f} · 24h ROI {avg_roi:.2f}"},
             "template": "indigo",
+            "icon": {"tag": "standard_icon", "token": "todo_colorful"},
+        },
+        "body": {
+            "direction": "vertical",
+            "padding": "12px 12px 16px 12px",
+            "elements": elements,
+        },
+    }
+
+
+def build_raise_task_ended_card(
+    task: dict[str, Any],
+    live_cfg: dict[str, Any] | None = None,
+    *,
+    relaunch_ticket: str = "",
+    relaunch_expires_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Build Feishu Card 2.0 summary card when a material raise task finishes/stops."""
+    c = live_cfg or cfg.load_live_config()
+    console_base = str(os.environ.get("RAISE_CONSOLE_ORIGIN") or c.get("consoleBaseUrl") or "http://127.0.0.1:19971").rstrip("/")
+
+    drama = str(task.get("drama_name") or "未知剧目").strip() or "未知剧目"
+    pid = str(task.get("project_id") or "").strip()
+    tid = str(task.get("task_id") or "").strip()
+    pname = str(task.get("project_name") or pid or "-").strip()
+    aweme = _extract_aweme_short(task)
+    short_comp = _short_subject_label(str(task.get("company") or ""))
+    short_comp_txt = f"（{short_comp}）" if short_comp else ""
+    is_test_tier = bool(task.get("is_test_tier"))
+    status_label = str(task.get("status_label") or "已结束").strip() or "已结束"
+
+    cost = float(task.get("stat_cost") or 0.0)
+    gmv = float(task.get("billing_gmv_24h") or 0.0)
+    roi = float(task.get("roi_24h") or ((gmv / cost) if cost > 0 else 0.0))
+    budget = float(task.get("raise_budget") or 0.0)
+    duration = float(task.get("adjust_duration") or 0.0)
+    raw_sw = str(task.get("adjust_material_switch") or "OFF").strip().upper()
+    mode_base = "放量探索" if raw_sw == "ON" else "常规起量"
+    mode_txt = f"{mode_base} ¥{budget:,.0f}/{duration:g}h" if budget > 0 else mode_base
+    prog_pct = max(0.0, min(100.0, float(task.get("budget_progress_pct") or ((cost / budget * 100.0) if budget > 0 else 0.0))))
+
+    show_cnt = int(task.get("show_cnt") or 0)
+    click_cnt = int(task.get("click_cnt") or 0)
+    ctr = float(task.get("ctr") or ((click_cnt / show_cnt) if show_cnt > 0 else 0.0))
+    elapsed_min = float(task.get("elapsed_minutes") or 0.0)
+    avg_hourly = (cost / (elapsed_min / 60.0)) if elapsed_min > 0 else 0.0
+
+    start_raw = str(task.get("start_time") or "").strip()[:16]
+    end_raw = str(task.get("real_end_time") or task.get("plan_end_time") or "").strip()[:16]
+    start_short = start_raw[5:] if len(start_raw) >= 16 else (start_raw or "—")
+    if end_raw and start_raw and len(end_raw) >= 16 and end_raw[:10] == start_raw[:10]:
+        end_short = end_raw[11:16]
+    else:
+        end_short = end_raw[5:] if len(end_raw) >= 16 else (end_raw or "—")
+    elapsed_txt = f"实跑 {elapsed_min / 60.0:.1f}h" if elapsed_min > 0 else "实跑 —"
+    plan_txt = f" / 计划 {duration:g}h" if duration > 0 else ""
+    end_reasons = [str(x).strip() for x in (task.get("end_reasons") or []) if str(x).strip()]
+    reason_txt = f" · {' / '.join(end_reasons)}" if end_reasons else ""
+
+    proj_cost = float(task.get("project_cost_today") or 0.0)
+    proj_gmv = float(task.get("project_gmv_24h") or task.get("project_gmv_today") or 0.0)
+    proj_roi = float(task.get("project_roi_today") or ((proj_gmv / proj_cost) if proj_cost > 0 else 0.0))
+
+    if cost <= 0:
+        template = "grey"
+    elif roi >= 1.0:
+        template = "green"
+    elif roi >= 0.7:
+        template = "orange"
+    else:
+        template = "red"
+
+    title = f"🏁 [测剧档] 起量结束｜{drama}" if is_test_tier else f"🏁 起量任务结束｜{drama}"
+    subtitle = f"{aweme}{short_comp_txt} · {mode_txt} · {status_label}"
+
+    budget_sub = f"消化 {prog_pct:.0f}%（预算 ¥{budget:,.0f}）" if budget > 0 else "预算未记录"
+    elements: list[dict[str, Any]] = [
+        {
+            "tag": "column_set",
+            "flex_mode": "none",
+            "horizontal_spacing": "small",
+            "background_style": "grey",
+            "margin": "0px 0px 8px 0px",
+            "columns": [
+                {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "padding": "6px 6px 6px 6px",
+                    "elements": [{
+                        "tag": "markdown",
+                        "content": f"**任务消耗**\n**¥{cost:,.0f}**\n<font color='grey'>{budget_sub}</font>",
+                    }],
+                },
+                {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "padding": "6px 6px 6px 6px",
+                    "elements": [{
+                        "tag": "markdown",
+                        "content": f"**24h 全域 GMV**\n**¥{gmv:,.0f}**\n<font color='grey'>展示 {show_cnt:,} · 点击 {click_cnt:,} ({ctr * 100:.1f}%)</font>",
+                    }],
+                },
+                {
+                    "tag": "column",
+                    "width": "weighted",
+                    "weight": 1,
+                    "padding": "6px 6px 6px 6px",
+                    "elements": [{
+                        "tag": "markdown",
+                        "content": f"**任务 24h ROI**\n{_fmt_roi_md(roi, has_value=(cost > 0 or gmv > 0))}\n<font color='grey'>均速 ¥{avg_hourly:,.0f}/h</font>",
+                    }],
+                },
+            ],
+        },
+        {
+            "tag": "markdown",
+            "margin": "0px 0px 8px 0px",
+            "content": (
+                f"**调控时间**：开始 {start_short} → 结束 {end_short}（{elapsed_txt}{plan_txt}{reason_txt}）\n"
+                f"**项目当日大盘**：消耗 ¥{proj_cost:,.0f} · 24h GMV ¥{proj_gmv:,.0f} · {_fmt_roi_md(proj_roi, has_value=(proj_cost > 0 or proj_gmv > 0), prefix='ROI ')}\n"
+                f"**所属项目**：{pname}（项目 `{pid[-8:] if pid else '-'}`）"
+            ),
+        },
+    ]
+
+    raw_mats = [m for m in (task.get("materials") or []) if isinstance(m, dict)]
+    raw_mats.sort(key=lambda m: float(m.get("stat_cost") or 0.0), reverse=True)
+    dedup_mats: list[dict[str, Any]] = []
+    seen_mids: set[str] = set()
+    for m in raw_mats:
+        mid = str(m.get("material_id") or "").strip()
+        if not mid or mid in seen_mids:
+            continue
+        seen_mids.add(mid)
+        dedup_mats.append(m)
+
+    review_url = f"{console_base}/p/potential-raise/?tab=review&drama={quote(drama)}"
+    monitor_tab = "test-active" if is_test_tier else "active"
+    monitor_url = f"{console_base}/p/potential-raise/?tab={monitor_tab}"
+    valid_mat_cnt = len(dedup_mats)
+    has_relaunch_form = bool(relaunch_ticket and pid and valid_mat_cnt > 0)
+
+    if has_relaunch_form:
+        tier_prefix = "测剧档 " if is_test_tier else ""
+        if budget > 0 and duration > 0:
+            orig_tier_label = f"{tier_prefix}{mode_base} ¥{budget:,.0f} / {duration:g}h"
+        elif budget > 0:
+            orig_tier_label = f"{tier_prefix}{mode_base} ¥{budget:,.0f}"
+        else:
+            orig_tier_label = f"{tier_prefix}{mode_base}"
+        mat_title = (
+            f"**本次起量素材（{valid_mat_cnt} 条，勾选保留要续拉的素材）**"
+            if valid_mat_cnt > 1
+            else "**本次起量素材（1 条，默认勾选）**"
+        )
+        form_elements: list[dict[str, Any]] = [
+            {"tag": "markdown", "margin": "0px 0px 4px 0px", "content": mat_title},
+        ]
+        for idx, m in enumerate(dedup_mats[:5]):
+            mid = str(m.get("material_id") or "").strip()
+            mname = _short_material_label(str(m.get("material_name") or mid or "未命名素材"), drama, max_len=24)
+            m_cost = float(m.get("stat_cost") or 0.0)
+            m_rate = float(m.get("estimated_hourly_cost") or 0.0)
+            m_gmv = float(m.get("billing_gmv_24h") or 0.0)
+            m_roi = float(m.get("roi_24h") or ((m_gmv / m_cost) if m_cost > 0 else 0.0))
+            form_elements.append({
+                "tag": "checker",
+                "name": f"m_{idx}",
+                "checked": True,
+                "text": {
+                    "tag": "lark_md",
+                    "content": f"**{mname}** <font color='grey'>`{mid[-8:]}`</font>",
+                },
+            })
+            form_elements.append({
+                "tag": "markdown",
+                "margin": "0px 0px 4px 22px",
+                "content": (
+                    f"消耗 **¥{m_cost:,.0f}** · 24h GMV ¥{m_gmv:,.0f} · "
+                    f"{_fmt_roi_md(m_roi, has_value=(m_cost > 0 or m_gmv > 0), prefix='ROI ')} · "
+                    f"<font color='grey'>时速 ¥{m_rate:,.0f}/h</font>"
+                ),
+            })
+        if valid_mat_cnt > 5:
+            form_elements.append({
+                "tag": "markdown",
+                "margin": "0px 0px 4px 0px",
+                "content": f"<font color='grey'>…共 {valid_mat_cnt} 条素材，卡片内展示消耗 Top 5 供勾选筛选</font>",
+            })
+        btn_text = (
+            "继续拉起量（同项目 · 已勾选素材）"
+            if valid_mat_cnt > 1
+            else "继续拉起量（同项目 · 1 条素材）"
+        )
+        form_elements.extend([
+            {"tag": "hr"},
+            {
+                "tag": "markdown",
+                "margin": "2px 0px 4px 0px",
+                "content": "**同项目同素材续拉起量** <font color='grey'>（留空直接点按钮保持原样；填预算/时长则按自定义放量探索续拉）</font>",
+            },
+            {
+                "tag": "input",
+                "name": "raise_budget",
+                "input_type": "text",
+                "max_length": 12,
+                "width": "fill",
+                "required": False,
+                "label": {"tag": "plain_text", "content": "自定义预算（元）"},
+                "label_position": "left",
+                "placeholder": {
+                    "tag": "plain_text",
+                    "content": f"留空保持原样（{orig_tier_label}）",
+                },
+            },
+            {
+                "tag": "input",
+                "name": "raise_hours",
+                "input_type": "text",
+                "max_length": 8,
+                "width": "fill",
+                "required": False,
+                "label": {"tag": "plain_text", "content": "自定义时长（小时）"},
+                "label_position": "left",
+                "placeholder": {
+                    "tag": "plain_text",
+                    "content": "留空保持原样（自定义默认放量探索，最低 3h）",
+                },
+            },
+            {
+                "tag": "column_set",
+                "flex_mode": "none",
+                "horizontal_spacing": "small",
+                "margin": "6px 0px 0px 0px",
+                "columns": [
+                    {
+                        "tag": "column",
+                        "width": "weighted",
+                        "weight": 3,
+                        "elements": [{
+                            "tag": "button",
+                            "name": "btn_relaunch_same_task",
+                            "text": {"tag": "plain_text", "content": btn_text},
+                            "type": "primary_filled",
+                            "width": "fill",
+                            "form_action_type": "submit",
+                            "behaviors": [{
+                                "type": "callback",
+                                "value": {"action": "potential_batch_confirm", "ticket": relaunch_ticket},
+                            }],
+                        }],
+                    },
+                    {
+                        "tag": "column",
+                        "width": "weighted",
+                        "weight": 2,
+                        "elements": [{
+                            "tag": "button",
+                            "name": "btn_ignore_ended_relaunch",
+                            "text": {"tag": "plain_text", "content": "不续拉 / 忽略"},
+                            "type": "default",
+                            "width": "fill",
+                            "behaviors": [{
+                                "type": "callback",
+                                "value": {"action": "potential_batch_cancel", "ticket": relaunch_ticket},
+                            }],
+                        }],
+                    },
+                ],
+            },
+        ])
+        elements.append({
+            "tag": "form",
+            "name": "ended_relaunch_form",
+            "elements": form_elements,
+        })
+    elif raw_mats:
+        rows: list[list[str]] = []
+        for m in raw_mats[:5]:
+            mid = str(m.get("material_id") or "").strip()
+            mname = _short_material_label(str(m.get("material_name") or mid or "未命名素材"), drama, max_len=20)
+            m_cost = float(m.get("stat_cost") or 0.0)
+            m_rate = float(m.get("estimated_hourly_cost") or 0.0)
+            m_gmv = float(m.get("billing_gmv_24h") or 0.0)
+            m_roi = float(m.get("roi_24h") or ((m_gmv / m_cost) if m_cost > 0 else 0.0))
+            rows.append([
+                f"**{mname}**\n<font color='grey'>{mid[-8:] if mid else '-'}</font>",
+                f"**¥{m_cost:,.0f}**\n<font color='grey'>时速 ¥{m_rate:,.0f}/h</font>",
+                f"¥{m_gmv:,.0f}\n{_fmt_roi_md(m_roi, has_value=(m_cost > 0 or m_gmv > 0), prefix='ROI ')}",
+            ])
+        elements.append({"tag": "markdown", "margin": "0px 0px 4px 0px", "content": f"**本次起量素材明细（Top {len(rows)}）**"})
+        elements.extend(_build_grid_table(
+            ["起量素材", "消耗 / 时速", "24h GMV / ROI"],
+            rows,
+            [5, 3, 3],
+            ["left", "right", "right"],
+        ))
+        if len(raw_mats) > 5:
+            elements.append({
+                "tag": "markdown",
+                "margin": "0px 0px 4px 0px",
+                "content": f"<font color='grey'>…共 {len(raw_mats)} 条素材，余下明细可在总控台查看</font>",
+            })
+    else:
+        elements.append({
+            "tag": "markdown",
+            "margin": "0px 0px 6px 0px",
+            "content": "<font color='grey'>暂无素材级消耗明细（可能 0 消耗或报表回传延迟）</font>",
+        })
+
+    elements.append({
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "8px",
+        "margin": "6px 0px 0px 0px",
+        "columns": [
+            {
+                "tag": "column",
+                "width": "weighted",
+                "weight": 1,
+                "elements": [{
+                    "tag": "button",
+                    "name": "btn_open_drama_review",
+                    "text": {"tag": "plain_text", "content": "查看该剧复盘 ↗"},
+                    "type": "default" if has_relaunch_form else "primary_filled",
+                    "width": "fill",
+                    "behaviors": [{"type": "open_url", "default_url": review_url}],
+                }],
+            },
+            {
+                "tag": "column",
+                "width": "weighted",
+                "weight": 1,
+                "elements": [{
+                    "tag": "button",
+                    "name": "btn_open_active_monitor",
+                    "text": {"tag": "plain_text", "content": "打开起量监控 ↗"},
+                    "type": "default",
+                    "width": "fill",
+                    "behaviors": [{"type": "open_url", "default_url": monitor_url}],
+                }],
+            },
+        ],
+    })
+    relaunch_note = (
+        f" · 续拉按钮有效至 {relaunch_expires_at:%m-%d %H:%M}（不停旧，冲突素材自动跳过）"
+        if (has_relaunch_form and relaunch_expires_at is not None)
+        else ""
+    )
+    elements.append({
+        "tag": "markdown",
+        "margin": "8px 0px 0px 0px",
+        "content": f"<font color='grey'>任务 {tid or '-'} · 结束即时数据（24h 终版将在结束后满 24h 自动归档回刷）{relaunch_note}</font>",
+    })
+
+    return {
+        "schema": "2.0",
+        "config": {"update_multi": True, "width_mode": "default"},
+        "header": {
+            "title": {"tag": "plain_text", "content": title},
+            "subtitle": {"tag": "plain_text", "content": subtitle},
+            "template": template,
             "icon": {"tag": "standard_icon", "token": "todo_colorful"},
         },
         "body": {

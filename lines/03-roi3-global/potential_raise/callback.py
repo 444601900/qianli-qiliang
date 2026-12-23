@@ -989,10 +989,16 @@ def _run_batch_create(
         or "auto"
     ).strip() or "auto"
     stop_existing = should_stop_existing_on_create(raise_options, live_cfg)
+    eff_is_test_tier = bool(
+        (raise_options or {}).get("is_test_tier")
+        or (raise_options or {}).get("isTestTier")
+        or (manual_meta or {}).get("is_test_tier")
+    )
     eff_raise_options = {
         **(raise_options or {}),
         "adjust_material_switch": eff_sw,
         "existing_task_policy": eff_policy,
+        "is_test_tier": eff_is_test_tier,
         "stop_existing_tasks": stop_existing,
     }
     from . import archive as _arc
@@ -1204,7 +1210,8 @@ def _run_batch_create(
         "drama_name": drama,
         "source": source,
         "manual": is_manual,
-        "raise_options": raise_options,
+        "is_test_tier": eff_is_test_tier,
+        "raise_options": eff_raise_options,
         "manual_meta": manual_meta,
         "status": final_status,
         "ok_count": ok_cnt,
@@ -1465,6 +1472,12 @@ def _resolve_effective_raise_options(
     exp_budget = float(c.get("exploreRaiseBudget") or cfg.EXPLORE_RAISE_BUDGET)
     exp_hours = float(c.get("exploreRaiseHours") or cfg.EXPLORE_RAISE_HOURS)
     base_ro = entry.get("raise_options") if isinstance(entry.get("raise_options"), dict) else None
+    base_is_test_tier = bool(
+        entry.get("is_test_tier")
+        or (base_ro or {}).get("is_test_tier")
+        or (base_ro or {}).get("isTestTier")
+        or (entry.get("manual_meta") or {}).get("is_test_tier")
+    )
     base_policy = str(
         (base_ro or {}).get("existing_task_policy")
         or (base_ro or {}).get("existingTaskPolicy")
@@ -1535,8 +1548,12 @@ def _resolve_effective_raise_options(
     if not has_form_ctrl:
         if isinstance(base_ro, dict):
             eff_stop = should_stop_existing_on_create({**base_ro, "existing_task_policy": base_policy}, c)
-            return {**base_ro, "existing_task_policy": base_policy, "stop_existing_tasks": eff_stop}, None
+            return {**base_ro, "existing_task_policy": base_policy, "stop_existing_tasks": eff_stop, "is_test_tier": base_is_test_tier}, None
         return None, None
+
+    b_txt = _parse_num_str(fv.get("raise_budget"), "¥￥元,， ")
+    h_txt = _parse_num_str(fv.get("raise_hours"), "hH小时 ")
+    is_ended_relaunch = str(entry.get("kind") or "") == "ended_relaunch"
 
     preset_budget: float | None = None
     preset_hours: float | None = None
@@ -1557,10 +1574,11 @@ def _resolve_effective_raise_options(
     elif "enable_explore" in fv:
         raw_sw = fv.get("enable_explore")
         sw = "ON" if (raw_sw is True or str(raw_sw).strip().lower() in ("true", "1", "on", "yes")) else "OFF"
+    elif is_ended_relaunch and (b_txt or h_txt):
+        sw = "ON"
     else:
         sw = base_sw
 
-    b_txt = _parse_num_str(fv.get("raise_budget"), "¥￥元,， ")
     if b_txt:
         try:
             budget = float(b_txt)
@@ -1576,7 +1594,6 @@ def _resolve_effective_raise_options(
     if budget < 50 or budget > 9999999:
         return None, "起量预算须在 50 ~ 9999999 元之间"
 
-    h_txt = _parse_num_str(fv.get("raise_hours"), "hH小时 ")
     if h_txt:
         try:
             hours = float(h_txt)
@@ -1585,7 +1602,7 @@ def _resolve_effective_raise_options(
     elif preset_hours is not None:
         hours = preset_hours
     else:
-        if base_ro and base_sw == sw and base_ro.get("hours"):
+        if base_ro and base_ro.get("hours") and (base_sw == sw or is_ended_relaunch):
             cand_h = float(base_ro["hours"])
             hours = cand_h if (sw != "ON" or cand_h >= 3.0) else exp_hours
         else:
@@ -1611,6 +1628,7 @@ def _resolve_effective_raise_options(
         "intensity_label": "放量探索：开启" if sw == "ON" else "放量探索：关闭",
         "existing_task_policy": eff_policy,
         "stop_existing_tasks": eff_stop,
+        "is_test_tier": base_is_test_tier,
     }, None
 
 
@@ -1620,6 +1638,7 @@ def handle_potential_batch_action(
     *,
     sync_mode: bool = True,
     selected_project_ids: list[str] | None = None,
+    selected_material_ids: list[str] | None = None,
     raise_options_override: dict[str, Any] | None = None,
     source: str = "feishu",
     path: Path = cfg.PENDING_BATCHES_PATH,
@@ -1825,9 +1844,25 @@ def handle_potential_batch_action(
             return {"ok": False, "status": "expired", "toast": {"type": "warning", "content": "卡片已过期，未创建任务"}, "card": exp_card} if sync_mode else None
 
         if action == "potential_batch_cancel":
+            is_ended_relaunch = str(entry.get("kind") or "") == "ended_relaunch"
             entry["status"] = "cancelled"
             entry["source"] = source
             save_pending_batches(pending, path)
+            if is_ended_relaunch:
+                c_card = build_drama_batch_status_card(
+                    drama,
+                    "已忽略续拉",
+                    f"已选择不对《{drama}》本条结束任务续拉起量（不计入剧目冷却）。",
+                    "grey",
+                )
+                if source == "console":
+                    _push_card_update(token, message_id, c_card)
+                return {
+                    "ok": True,
+                    "status": "cancelled",
+                    "toast": {"type": "info", "content": "已忽略本条任务续拉（不触发冷却）"},
+                    "card": c_card,
+                } if sync_mode else None
             sub_bundles = entry.get("bundles") or []
             if sub_bundles:
                 for sb in sub_bundles:
@@ -1873,6 +1908,68 @@ def handle_potential_batch_action(
                     "toast": {"type": "warning", "content": "请至少勾选 1 部剧，或点击「全部跳过」"},
                 } if sync_mode else None
             eff_selected = checked_pids
+
+        sel_mat_ids_out: list[str] = []
+        ext_mat_set = {str(x).strip() for x in (selected_material_ids or []) if str(x).strip()}
+        has_mat_checkers = any(re.fullmatch(r"m_\d+", str(k)) for k in form_val.keys())
+        if ext_mat_set:
+            eff_targets = [
+                t for t in (bundle.get("targets") or [])
+                if (not eff_selected or str(t.get("project_id") or "").strip() in set(eff_selected))
+            ]
+            remaining_count = 0
+            for t in (bundle.get("targets") or []):
+                filtered = [
+                    m for m in (t.get("materials") or [])
+                    if str(m.get("material_id") or "").strip() in ext_mat_set
+                ]
+                t["materials"] = filtered
+                if (not eff_selected or str(t.get("project_id") or "").strip() in set(eff_selected)) and filtered:
+                    remaining_count += 1
+            for sb in sub_bundles:
+                for t in (sb.get("targets") or []):
+                    t["materials"] = [
+                        m for m in (t.get("materials") or [])
+                        if str(m.get("material_id") or "").strip() in ext_mat_set
+                    ]
+            if eff_targets and remaining_count == 0:
+                return {
+                    "ok": False,
+                    "error": "所选项目均不包含已勾选素材，请调整勾选",
+                    "toast": {"type": "warning", "content": "所选项目均不包含已勾选素材"},
+                } if sync_mode else None
+            sel_mat_ids_out = sorted(ext_mat_set)
+            entry["selected_material_ids"] = sel_mat_ids_out
+            entry["explicit_material_selection"] = True
+        elif source == "feishu" and has_mat_checkers:
+            targets_list = bundle.get("targets") or []
+            if targets_list:
+                tgt0 = targets_list[0]
+                orig_mats = list(tgt0.get("materials") or [])
+                kept_mats: list[dict[str, Any]] = []
+                for idx, m in enumerate(orig_mats):
+                    key = f"m_{idx}"
+                    if key not in form_val:
+                        continue
+                    raw_v = form_val.get(key)
+                    if raw_v is True or str(raw_v).strip().lower() == "true":
+                        kept_mats.append(m)
+                if not kept_mats:
+                    return {
+                        "ok": False,
+                        "error": "请至少勾选 1 条素材后再继续拉起量",
+                        "toast": {"type": "warning", "content": "请至少勾选 1 条素材后再继续拉起量"},
+                    } if sync_mode else None
+                tgt0["materials"] = kept_mats
+                if sub_bundles and (sub_bundles[0].get("targets") or []):
+                    sub_bundles[0]["targets"][0]["materials"] = kept_mats
+                sel_mat_ids_out = [
+                    str(m.get("material_id") or "").strip()
+                    for m in kept_mats
+                    if str(m.get("material_id") or "").strip()
+                ]
+                entry["selected_material_ids"] = sel_mat_ids_out
+                entry["explicit_material_selection"] = True
 
         eff_ro, ro_err = _resolve_effective_raise_options(
             entry,
@@ -1933,12 +2030,15 @@ def main() -> int:
     parser.add_argument("--action", required=True, choices=["confirm", "cancel"])
     parser.add_argument("--ticket", required=True)
     parser.add_argument("--project-ids", default="", help="Comma-separated selected project_ids (empty=all)")
+    parser.add_argument("--material-ids", default="", help="Comma-separated selected material_ids (empty=all)")
     parser.add_argument("--explore", default="", help="Override adjustMaterialSwitch (ON/OFF)")
     parser.add_argument("--budget", default="", help="Override raiseBudget")
     parser.add_argument("--hours", default="", help="Override adjustDuration hours")
     parser.add_argument("--stop-existing", action="store_true", help="Stop existing active raise tasks before creating")
+    parser.add_argument("--test-tier", action="store_true", help="Mark raised tasks as explicit test-tier tasks")
     args = parser.parse_args()
     sel = [x.strip() for x in args.project_ids.split(",") if x.strip()]
+    sel_mats = [x.strip() for x in args.material_ids.split(",") if x.strip()]
     override_opts: dict[str, Any] = {}
     if args.explore:
         override_opts["adjust_material_switch"] = args.explore
@@ -1948,12 +2048,15 @@ def main() -> int:
         override_opts["hours"] = args.hours
     if args.stop_existing:
         override_opts["stop_existing_tasks"] = True
+    if args.test_tier:
+        override_opts["is_test_tier"] = True
     act = "potential_batch_confirm" if args.action == "confirm" else "potential_batch_cancel"
     res = handle_potential_batch_action(
         {"token": "", "message_id": ""},
         {"action": act, "ticket": args.ticket},
         sync_mode=True,
         selected_project_ids=sel or None,
+        selected_material_ids=sel_mats or None,
         raise_options_override=(override_opts or None),
         source="console",
         spawn_worker=True,

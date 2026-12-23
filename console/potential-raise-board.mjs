@@ -31,6 +31,8 @@ const DEFAULT_CONFIG = {
   raiseIntensitySwitch: 'OFF',
   exploreRaiseBudget: 1000,
   exploreRaiseHours: 3,
+  testTierBudget: 300,
+  testTierHours: 3,
   existingTaskPolicy: 'keep_and_coexist',
   stopExistingTasksOnCreate: false,
   dramaCooldownMinutes: 60,
@@ -47,6 +49,11 @@ const DEFAULT_CONFIG = {
   bitableUrl: '',
   bitableAutoSync: false,
   bitableSyncIdentity: 'user',
+  endNotifyEnabled: true,
+  endNotifyTarget: 'card_group',
+  endNotifyReceiveId: '',
+  endNotifyScope: 'all',
+  endNotifyMinCost: 0,
 };
 
 const DEFAULT_CORE_URL = process.env.DRAMA_OS_CORE_URL || 'http://127.0.0.1:19972';
@@ -152,6 +159,8 @@ export function savePotentialRaiseConfig(patch = {}, repoRoot = DEFAULT_REPO_ROO
     ['raiseHours', 0.5, 24],
     ['exploreRaiseBudget', 50, 9999999],
     ['exploreRaiseHours', 3, 168],
+    ['testTierBudget', 50, 9999999],
+    ['testTierHours', 3, 168],
     ['manualScanCooldownSec', 15, 600],
     ['minAccountCost', 0, 1000000],
     ['digestLowRoiFoldThreshold', 0, 5],
@@ -220,6 +229,94 @@ export async function probe9223Health(port = 19223, fetcher = fetch) {
   }
 }
 
+export function readTestTierOverrides(repoRoot = DEFAULT_REPO_ROOT) {
+  const filePath = join(repoRoot, 'data', 'runtime', 'potential_raise', 'test_tier_tasks.json');
+  const raw = readJsonSafe(filePath, null);
+  const included = Array.isArray(raw?.included) ? [...new Set(raw.included.map((x) => String(x || '').trim()).filter(Boolean))] : [];
+  const excluded = Array.isArray(raw?.excluded) ? [...new Set(raw.excluded.map((x) => String(x || '').trim()).filter(Boolean))] : [];
+  return { included, excluded, updatedAt: String(raw?.updatedAt || '') };
+}
+
+export function setTaskTestTierOverride(taskId, enabled, repoRoot = DEFAULT_REPO_ROOT) {
+  const tid = String(taskId || '').trim();
+  const rtDir = join(repoRoot, 'data', 'runtime', 'potential_raise');
+  const filePath = join(rtDir, 'test_tier_tasks.json');
+  const cur = readTestTierOverrides(repoRoot);
+  const inc = new Set(cur.included);
+  const exc = new Set(cur.excluded);
+  if (enabled) {
+    inc.add(tid);
+    exc.delete(tid);
+  } else {
+    inc.delete(tid);
+    exc.add(tid);
+  }
+  const next = {
+    included: [...inc],
+    excluded: [...exc],
+    updatedAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' '),
+  };
+  mkdirSync(rtDir, { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  renameSync(tmp, filePath);
+  return next;
+}
+
+export function collectTestTierTaskIds(repoRoot = DEFAULT_REPO_ROOT) {
+  const rtDir = join(repoRoot, 'data', 'runtime', 'potential_raise');
+  const ids = new Set();
+  const absorb = (rec) => {
+    if (!rec || typeof rec !== 'object') return;
+    const ro = rec.raise_options && typeof rec.raise_options === 'object' ? rec.raise_options : {};
+    const mm = rec.manual_meta && typeof rec.manual_meta === 'object' ? rec.manual_meta : {};
+    const isTt = Boolean(
+      rec.is_test_tier
+      || rec.isTestTier
+      || ro.is_test_tier
+      || ro.isTestTier
+      || mm.is_test_tier
+      || mm.isTestTier
+    );
+    if (!isTt) return;
+    for (const item of (Array.isArray(rec.results) ? rec.results : [])) {
+      if (!item || typeof item !== 'object') continue;
+      if (!(item.ok || ['ok', 'retried_ok', 'created'].includes(String(item.status || '')))) continue;
+      const tid = String(item.schedule_id || item.task_id || '').trim();
+      if (tid) ids.add(tid);
+    }
+  };
+  const histPath = join(rtDir, 'batch_history.jsonl');
+  if (existsSync(histPath)) {
+    try {
+      const lines = readFileSync(histPath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        if (!line.trim().startsWith('{')) continue;
+        try { absorb(JSON.parse(line)); } catch {}
+      }
+    } catch {}
+  }
+  const pendRaw = readJsonSafe(join(rtDir, 'pending_batches.json'), null);
+  if (pendRaw && typeof pendRaw === 'object' && pendRaw.batches && typeof pendRaw.batches === 'object') {
+    for (const entry of Object.values(pendRaw.batches)) absorb(entry);
+  }
+  const overrides = readTestTierOverrides(repoRoot);
+  for (const tid of overrides.included) ids.add(tid);
+  for (const tid of overrides.excluded) ids.delete(tid);
+  return ids;
+}
+
+function enrichTasksWithTestTier(tasks, testTierSet) {
+  return (Array.isArray(tasks) ? tasks : []).map((t) => {
+    if (!t || typeof t !== 'object') return t;
+    const tid = String(t.task_id || '').trim();
+    return {
+      ...t,
+      is_test_tier: Boolean(tid && testTierSet.has(tid)),
+    };
+  });
+}
+
 export async function readPotentialRaiseSnapshot({
   repoRoot = DEFAULT_REPO_ROOT,
   retryQueuePath = GLOBAL_RETRY_QUEUE_PATH,
@@ -248,7 +345,7 @@ export async function readPotentialRaiseSnapshot({
     .slice(0, 50);
 
   const activePending = batches.filter((b) => {
-    if (b?.kind === 'digest') return false;
+    if (b?.kind === 'digest' || b?.kind === 'ended_relaunch') return false;
     if (b?.status !== 'pending' && b?.status !== 'processing') return false;
     const exp = Date.parse(b.expires_at || '');
     return !Number.isFinite(exp) || exp > nowMs;
@@ -266,7 +363,9 @@ export async function readPotentialRaiseSnapshot({
   const bjToday = new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const activeRaw = readJsonSafe(join(rtDir, 'active_raise_cache.json'), null);
   const activeValid = activeRaw && typeof activeRaw === 'object' && String(activeRaw.date || '') === bjToday ? activeRaw : null;
-  const activeTasks = Array.isArray(activeValid?.tasks) ? activeValid.tasks : [];
+  const testTierIds = collectTestTierTaskIds(repoRoot);
+  const activeTasks = enrichTasksWithTestTier(Array.isArray(activeValid?.tasks) ? activeValid.tasks : [], testTierIds);
+  const activeTestTierCount = activeTasks.filter((t) => Boolean(t?.is_active) && Boolean(t?.is_test_tier)).length;
   const fallbackTodayCost = Math.round(activeTasks.reduce((s, t) => s + Number(t?.stat_cost || 0), 0) * 100) / 100;
   const fallbackTodayGmv = Math.round(activeTasks.reduce((s, t) => s + Number(t?.billing_gmv_24h || 0), 0) * 100) / 100;
   const fallbackTodayRoi = fallbackTodayCost > 0 ? Math.round((fallbackTodayGmv / fallbackTodayCost) * 100) / 100 : 0;
@@ -330,6 +429,7 @@ export async function readPotentialRaiseSnapshot({
       pendingBatchesCount: activePending.length,
       todayRaisedProjects: todayConfirmedCount,
       activeRaisingCount: Number(activeValid?.active_count || 0),
+      activeTestTierCount,
       retryQueueCount: retryItems.length,
       warnings: latest.warnings || [],
     },
@@ -491,8 +591,10 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
       return { status: 403, body: { ok: false, error: '当前处于只读/shadow 模式或未确认，禁止执行真实起量写操作' } };
     }
     const projectIds = Array.isArray(body?.projectIds) ? body.projectIds.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    const materialIds = Array.isArray(body?.materialIds) ? body.materialIds.map((x) => String(x || '').trim()).filter(Boolean) : [];
     const args = ['-m', 'potential_raise.callback', '--action', action, '--ticket', ticket];
     if (projectIds.length) args.push('--project-ids', projectIds.join(','));
+    if (action === 'confirm' && materialIds.length) args.push('--material-ids', materialIds.join(','));
     const ro = body?.raiseOptions || body?.raise_options || null;
     if (action === 'confirm' && ro && typeof ro === 'object') {
       const sw = String(ro.adjustMaterialSwitch ?? ro.adjust_material_switch ?? '').trim().toUpperCase();
@@ -518,6 +620,7 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
       }
       if (sw) args.push('--explore', sw);
       if (ro.stopExistingTasks === true || ro.stop_existing_tasks === true) args.push('--stop-existing');
+      if (ro.isTestTier === true || ro.is_test_tier === true) args.push('--test-tier');
     }
     const r = await runPythonModule(args, { ...opts, repoRoot });
     return {
@@ -602,8 +705,11 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
     activeRefreshInflight = true;
     lastActiveRefreshAtMs = nowMs;
     try {
+      const cfg = loadPotentialRaiseConfig(repoRoot);
+      const refreshArgs = ['-m', 'potential_raise.active_monitor', '--refresh'];
+      if (mode === 'live' && cfg.endNotifyEnabled !== false) refreshArgs.push('--notify-ended');
       const r = await runPythonModule(
-        ['-m', 'potential_raise.active_monitor', '--refresh'],
+        refreshArgs,
         { ...opts, repoRoot, timeoutMs: opts.timeoutMs || 90000 },
       );
       if (r.parsed) {
@@ -692,6 +798,24 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
     };
   }
 
+  if (cleanPath === '/api/potential-raise/active/test-tier') {
+    const taskId = String(body?.taskId || body?.task_id || '').trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
+      return { status: 400, body: { ok: false, error: 'taskId 格式非法' } };
+    }
+    const enabled = Boolean(body?.enabled);
+    setTaskTestTierOverride(taskId, enabled, repoRoot);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        taskId,
+        enabled,
+        testTierTaskIds: [...collectTestTierTaskIds(repoRoot)],
+      },
+    };
+  }
+
   if (cleanPath === '/api/potential-raise/active/stop') {
     const projectId = String(body?.projectId || body?.project_id || '').trim();
     const taskId = String(body?.taskId || body?.task_id || '').trim();
@@ -701,8 +825,10 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
     if (mode !== 'live' || body?.confirmed !== true) {
       return { status: 403, body: { ok: false, error: '当前处于只读/shadow 模式或未确认，禁止关停起量任务' } };
     }
+    const cfg = loadPotentialRaiseConfig(repoRoot);
     const args = ['-m', 'potential_raise.active_monitor', '--stop', '--project-id', projectId];
     if (taskId) args.push('--task-id', taskId);
+    if (mode === 'live' && cfg.endNotifyEnabled !== false) args.push('--notify-ended');
     const r = await runPythonModule(args, { ...opts, repoRoot, timeoutMs: opts.timeoutMs || 45000 });
     if (r.parsed) {
       return { status: r.parsed.ok ? 200 : 400, body: r.parsed };

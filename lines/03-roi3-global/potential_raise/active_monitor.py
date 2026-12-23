@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import sys
 import threading
@@ -632,6 +633,485 @@ def _build_task_materials(
     return mats
 
 
+def _collect_test_tier_task_ids(
+    history_path: Path = cfg.HISTORY_LOG_PATH,
+    pending_path: Path = cfg.PENDING_BATCHES_PATH,
+    overrides_path: Path | None = None,
+) -> set[str]:
+    """Collect schedule/task IDs explicitly created with the test-tier switch enabled plus card overrides."""
+    out: set[str] = set()
+
+    def _absorb(rec: Any) -> None:
+        if not isinstance(rec, dict):
+            return
+        ro = rec.get("raise_options") if isinstance(rec.get("raise_options"), dict) else {}
+        mm = rec.get("manual_meta") if isinstance(rec.get("manual_meta"), dict) else {}
+        is_tt = bool(
+            rec.get("is_test_tier")
+            or rec.get("isTestTier")
+            or ro.get("is_test_tier")
+            or ro.get("isTestTier")
+            or mm.get("is_test_tier")
+            or mm.get("isTestTier")
+        )
+        if not is_tt:
+            return
+        for item in (rec.get("results") or []):
+            if not isinstance(item, dict):
+                continue
+            if not (item.get("ok") or str(item.get("status") or "") in ("ok", "retried_ok", "created")):
+                continue
+            tid = str(item.get("schedule_id") or item.get("task_id") or "").strip()
+            if tid:
+                out.add(tid)
+
+    if history_path and history_path.exists():
+        try:
+            for line in history_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    _absorb(json.loads(line))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    if pending_path and pending_path.exists():
+        try:
+            pdata = _read_json_safe(pending_path, {})
+            if isinstance(pdata, dict):
+                for entry in (pdata.get("batches") or {}).values():
+                    _absorb(entry)
+        except Exception:
+            pass
+
+    eff_overrides = overrides_path or (history_path.parent / "test_tier_tasks.json")
+    if eff_overrides and eff_overrides.exists():
+        try:
+            odata = _read_json_safe(eff_overrides, {})
+            if isinstance(odata, dict):
+                for tid in (odata.get("included") or []):
+                    s = str(tid or "").strip()
+                    if s:
+                        out.add(s)
+                for tid in (odata.get("excluded") or []):
+                    s = str(tid or "").strip()
+                    if s:
+                        out.discard(s)
+        except Exception:
+            pass
+
+    return out
+
+
+def _resolve_end_notify_receiver(live_cfg: dict[str, Any] | None = None) -> tuple[str, str, str]:
+    """Resolve (chat_key, receive_id, receive_id_type) for raise-task-ended Feishu cards (no hardcoded ID)."""
+    c = live_cfg or cfg.load_live_config()
+    custom_id = str(c.get("endNotifyReceiveId") or "").strip()
+    if custom_id:
+        if custom_id.startswith("oc_"):
+            return ("roi3RaiseCard", custom_id, "chat_id")
+        if custom_id.startswith("ou_"):
+            return ("dm", custom_id, "open_id")
+        return ("dm", custom_id, "union_id")
+
+    target = str(c.get("endNotifyTarget") or "card_group").strip().lower()
+    if target == "dm":
+        notify_json = _read_json_safe(cfg.FEISHU_NOTIFY_JSON_PATH, {})
+        if isinstance(notify_json, dict):
+            dm_id = str(notify_json.get("defaultDmReceiver") or "").strip()
+            if dm_id:
+                if dm_id.startswith("oc_"):
+                    return ("roi3RaiseCard", dm_id, "chat_id")
+                if dm_id.startswith("ou_"):
+                    return ("dm", dm_id, "open_id")
+                return ("dm", dm_id, "union_id")
+
+    receive_id = str(c.get("cardReceiveId") or cfg.DEFAULTS.get("cardReceiveId") or "").strip()
+    rid_type = str(c.get("cardReceiveIdType") or cfg.DEFAULTS.get("cardReceiveIdType") or "chat_id").strip()
+    chat_key = "roi3RaiseCard" if rid_type == "chat_id" else "dm"
+    return (chat_key, receive_id, rid_type)
+
+
+def register_ended_task_relaunch_batch(
+    task: dict[str, Any],
+    live_cfg: dict[str, Any] | None = None,
+    *,
+    now: datetime | None = None,
+    pending_path: Path = cfg.PENDING_BATCHES_PATH,
+    expire_hours: int = 24,
+) -> tuple[str, datetime | None]:
+    """Register a pending_batches ticket for one-click same-project same-material relaunch."""
+    c = live_cfg or cfg.load_live_config()
+    cur = now or beijing_now()
+    pid = str(task.get("project_id") or "").strip()
+    tid = str(task.get("task_id") or "").strip()
+    if not pid:
+        return "", None
+
+    raw_mats = [m for m in (task.get("materials") or []) if isinstance(m, dict)]
+    raw_mats.sort(key=lambda m: _to_float(m.get("stat_cost")), reverse=True)
+    seen_mids: set[str] = set()
+    mats: list[dict[str, Any]] = []
+    for m in raw_mats:
+        mid = str(m.get("material_id") or "").strip()
+        if not mid or mid in seen_mids:
+            continue
+        seen_mids.add(mid)
+        mats.append({
+            "material_id": mid,
+            "material_name": str(m.get("material_name") or "").strip(),
+            "org_score_today": _to_float(m.get("stat_cost") or m.get("org_score_today")),
+        })
+    if not mats:
+        return "", None
+
+    sw = "ON" if str(task.get("adjust_material_switch") or "OFF").strip().upper() == "ON" else "OFF"
+    raw_budget = _to_float(task.get("raise_budget"))
+    raw_hours = _to_float(task.get("adjust_duration"))
+    if sw == "ON":
+        budget = raw_budget if raw_budget > 0 else _to_float(c.get("exploreRaiseBudget") or cfg.EXPLORE_RAISE_BUDGET)
+        hours = raw_hours if raw_hours > 0 else _to_float(c.get("exploreRaiseHours") or cfg.EXPLORE_RAISE_HOURS)
+        if hours < 3.0:
+            hours = 3.0
+    else:
+        budget = raw_budget if raw_budget > 0 else _to_float(c.get("raiseBudget") or cfg.RAISE_BUDGET)
+        hours = raw_hours if raw_hours > 0 else _to_float(c.get("raiseHours") or cfg.RAISE_HOURS)
+
+    is_test_tier = bool(task.get("is_test_tier"))
+    drama = str(task.get("drama_name") or "未知剧目").strip() or "未知剧目"
+    orig_ro = {
+        "adjust_material_switch": sw,
+        "budget": budget,
+        "hours": hours,
+        "intensity_label": "放量探索：开启" if sw == "ON" else "放量探索：关闭",
+        "existing_task_policy": "keep_and_coexist",
+        "stop_existing_tasks": False,
+        "is_test_tier": is_test_tier,
+    }
+    target = {
+        "project_id": pid,
+        "project_name": str(task.get("project_name") or pid),
+        "advertiser_id": str(task.get("advertiser_id") or "").strip(),
+        "aweme_name": str(task.get("aweme_name") or "").strip(),
+        "company": str(task.get("company") or "").strip(),
+        "materials": mats,
+    }
+    ticket = hashlib.sha256(f"relaunch|{tid}|{pid}|{cur.isoformat()}".encode("utf-8")).hexdigest()[:24]
+    expires_at = cur + timedelta(hours=max(1, int(expire_hours or 24)))
+
+    from . import callback as _cb
+
+    with _cb._BATCH_LOCK:
+        pending = _cb.load_pending_batches(pending_path)
+        pending.setdefault("batches", {})[ticket] = {
+            "ticket": ticket,
+            "kind": "ended_relaunch",
+            "manual": True,
+            "status": "pending",
+            "source": "ended_card",
+            "origin_task_id": tid,
+            "drama_name": drama,
+            "dramas": [drama],
+            "is_test_tier": is_test_tier,
+            "raise_options": orig_ro,
+            "bundle": {"drama_name": drama, "targets": [target]},
+            "bundles": [{"drama_name": drama, "targets": [target]}],
+            "ended_summary": {
+                "aweme_name": str(task.get("aweme_name") or "").strip(),
+                "stat_cost": round(_to_float(task.get("stat_cost")), 2),
+                "billing_gmv_24h": round(_to_float(task.get("billing_gmv_24h")), 2),
+                "roi_24h": round(_to_float(task.get("roi_24h")), 2),
+                "raise_budget": round(budget, 2),
+                "adjust_duration": round(hours, 2),
+            },
+            "message_id": "",
+            "created_at": cur.isoformat(),
+            "expires_at": expires_at.isoformat(),
+        }
+        _cb.save_pending_batches(pending, pending_path)
+    return ticket, expires_at
+
+
+def _finalize_relaunch_batch_after_send(
+    ticket: str,
+    send_res: dict[str, Any] | Any,
+    *,
+    pending_path: Path = cfg.PENDING_BATCHES_PATH,
+) -> None:
+    if not ticket:
+        return
+    from . import callback as _cb
+
+    ok = isinstance(send_res, dict) and bool(send_res.get("ok") or send_res.get("dedup"))
+    with _cb._BATCH_LOCK:
+        pending = _cb.load_pending_batches(pending_path)
+        batches = pending.get("batches")
+        if not isinstance(batches, dict) or ticket not in batches:
+            return
+        if ok:
+            msg_id = str(send_res.get("message_id") or "")
+            if msg_id:
+                batches[ticket]["message_id"] = msg_id
+        else:
+            batches.pop(ticket, None)
+        _cb.save_pending_batches(pending, pending_path)
+
+
+def _send_task_ended_card(
+    task: dict[str, Any],
+    live_cfg: dict[str, Any] | None = None,
+    *,
+    pending_path: Path = cfg.PENDING_BATCHES_PATH,
+) -> dict[str, Any]:
+    """Build and send a single raise-task-ended Feishu Card 2.0 via local gateway."""
+    c = live_cfg or cfg.load_live_config()
+    from .cards import build_raise_task_ended_card
+
+    relaunch_ticket = ""
+    relaunch_exp: datetime | None = None
+    try:
+        relaunch_ticket, relaunch_exp = register_ended_task_relaunch_batch(
+            task, c, pending_path=pending_path,
+        )
+    except Exception:
+        relaunch_ticket, relaunch_exp = "", None
+
+    card = build_raise_task_ended_card(
+        task,
+        c,
+        relaunch_ticket=relaunch_ticket,
+        relaunch_expires_at=relaunch_exp,
+    )
+    chat_key, receive_id, receive_id_type = _resolve_end_notify_receiver(c)
+    if not receive_id:
+        return {"ok": False, "error": "未配置接收人/群 ID（endNotifyReceiveId 或 cardReceiveId）"}
+    tid = str(task.get("task_id") or "").strip()
+    pid = str(task.get("project_id") or "").strip()
+    idem_key = f"pr_task_end_{tid or pid}"[:50]
+
+    gw_dir = str(cfg.REPO_ROOT / "lines" / "03-roi3-global")
+    if gw_dir not in sys.path:
+        sys.path.insert(0, gw_dir)
+    import card_gateway_client as gw
+
+    res = gw.send_card(
+        card,
+        chat=chat_key,
+        receive_id=receive_id,
+        receive_id_type=receive_id_type,
+        idem_key=idem_key,
+    )
+    if relaunch_ticket:
+        try:
+            _finalize_relaunch_batch_after_send(relaunch_ticket, res, pending_path=pending_path)
+        except Exception:
+            pass
+    return res
+
+
+def _prune_ended_card_state_map(mapping: dict[str, Any], cutoff_dt: datetime, ts_keys: tuple[str, ...]) -> None:
+    for tid in list(mapping.keys()):
+        rec = mapping.get(tid)
+        if not isinstance(rec, dict):
+            mapping.pop(tid, None)
+            continue
+        ts_val = None
+        for k in ts_keys:
+            ts_val = _parse_dt(rec.get(k), cutoff_dt.tzinfo)
+            if ts_val is not None:
+                break
+        if ts_val is not None and ts_val < cutoff_dt:
+            mapping.pop(tid, None)
+
+
+def notify_ended_raise_tasks(
+    tasks: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    state_path: Path = cfg.ENDED_CARD_STATE_PATH,
+    live_cfg: dict[str, Any] | None = None,
+    send_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+    max_per_run: int = 15,
+    force_notify_task_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Detect newly ended raise tasks and send deduplicated Feishu summary cards."""
+    c = live_cfg if isinstance(live_cfg, dict) else cfg.load_live_config()
+    if not c.get("endNotifyEnabled", True):
+        return {"ok": True, "skipped": "disabled", "sent": [], "sent_count": 0, "errors": []}
+
+    cur = now or beijing_now()
+    force_ids = {str(x).strip() for x in (force_notify_task_ids or set()) if str(x).strip()}
+    scope = str(c.get("endNotifyScope") or "all").strip().lower()
+    min_cost = _to_float(c.get("endNotifyMinCost") or 0.0)
+    eff_send = send_fn or _send_task_ended_card
+
+    is_first_init = not state_path.exists()
+    raw_state = _read_json_safe(state_path, {}) if not is_first_init else {}
+    if not isinstance(raw_state, dict):
+        raw_state = {}
+        is_first_init = True
+
+    state: dict[str, Any] = {
+        "version": 1,
+        "initialized_at": str(raw_state.get("initialized_at") or cur.isoformat()),
+        "notified": dict(raw_state.get("notified") or {}) if isinstance(raw_state.get("notified"), dict) else {},
+        "seen_active": dict(raw_state.get("seen_active") or {}) if isinstance(raw_state.get("seen_active"), dict) else {},
+    }
+    notified: dict[str, Any] = state["notified"]
+    seen_active: dict[str, Any] = state["seen_active"]
+
+    baseline_skipped = 0
+    if is_first_init:
+        state["initialized_at"] = cur.isoformat()
+        for t in (tasks or []):
+            if not isinstance(t, dict):
+                continue
+            tid = str(t.get("task_id") or "").strip()
+            if not tid:
+                continue
+            if t.get("is_active"):
+                seen_active[tid] = {
+                    "first_seen_at": cur.isoformat(),
+                    "last_seen_at": cur.isoformat(),
+                    "drama_name": str(t.get("drama_name") or ""),
+                }
+            elif tid not in force_ids:
+                notified[tid] = {
+                    "sent_at": cur.isoformat(),
+                    "baseline_skip": True,
+                    "drama_name": str(t.get("drama_name") or ""),
+                }
+                baseline_skipped += 1
+        if not force_ids:
+            _atomic_write_json(state_path, state)
+            return {
+                "ok": True,
+                "initialized": True,
+                "baseline_skipped": baseline_skipped,
+                "sent": [],
+                "sent_count": 0,
+                "errors": [],
+            }
+
+    init_dt = _parse_dt(state.get("initialized_at"), cur.tzinfo)
+    for t in (tasks or []):
+        if not isinstance(t, dict):
+            continue
+        tid = str(t.get("task_id") or "").strip()
+        if tid and t.get("is_active"):
+            prev_seen = seen_active.get(tid) if isinstance(seen_active.get(tid), dict) else {}
+            seen_active[tid] = {
+                "first_seen_at": str(prev_seen.get("first_seen_at") or cur.isoformat()),
+                "last_seen_at": cur.isoformat(),
+                "drama_name": str(t.get("drama_name") or ""),
+            }
+
+    candidates: list[tuple[datetime, dict[str, Any]]] = []
+    filtered_count = 0
+    for t in (tasks or []):
+        if not isinstance(t, dict) or t.get("is_active"):
+            continue
+        tid = str(t.get("task_id") or "").strip()
+        if not tid or tid in notified:
+            continue
+        end_dt = _parse_dt(t.get("real_end_time"), cur.tzinfo) or _parse_dt(t.get("plan_end_time"), cur.tzinfo)
+        is_forced = tid in force_ids
+        if not is_forced:
+            eligible = (tid in seen_active) or (end_dt is not None and init_dt is not None and end_dt >= init_dt)
+            if not eligible:
+                continue
+            if end_dt is not None and (cur - end_dt).total_seconds() > 86400:
+                notified[tid] = {
+                    "sent_at": cur.isoformat(),
+                    "filtered_reason": "stale_24h",
+                    "drama_name": str(t.get("drama_name") or ""),
+                }
+                seen_active.pop(tid, None)
+                filtered_count += 1
+                continue
+
+        if scope == "system_only" and str(t.get("source") or "") != "system":
+            notified[tid] = {
+                "sent_at": cur.isoformat(),
+                "filtered_reason": "scope",
+                "drama_name": str(t.get("drama_name") or ""),
+            }
+            seen_active.pop(tid, None)
+            filtered_count += 1
+            continue
+        if scope == "test_tier_only" and not bool(t.get("is_test_tier")):
+            notified[tid] = {
+                "sent_at": cur.isoformat(),
+                "filtered_reason": "scope",
+                "drama_name": str(t.get("drama_name") or ""),
+            }
+            seen_active.pop(tid, None)
+            filtered_count += 1
+            continue
+
+        cost = _to_float(t.get("stat_cost"))
+        if cost < min_cost:
+            ended_age_sec = (cur - end_dt).total_seconds() if end_dt is not None else 999999.0
+            if ended_age_sec < 600:
+                continue
+            notified[tid] = {
+                "sent_at": cur.isoformat(),
+                "filtered_reason": "min_cost",
+                "drama_name": str(t.get("drama_name") or ""),
+            }
+            seen_active.pop(tid, None)
+            filtered_count += 1
+            continue
+
+        candidates.append((end_dt or cur, t))
+
+    candidates.sort(key=lambda item: item[0])
+    sent: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for _end_dt, task in candidates[: max(1, int(max_per_run or 15))]:
+        tid = str(task.get("task_id") or "").strip()
+        try:
+            res = eff_send(task, c)
+        except Exception as exc:
+            errors.append(f"{tid}: {exc}")
+            continue
+        if isinstance(res, dict) and (res.get("ok") or res.get("dedup")):
+            notified[tid] = {
+                "sent_at": cur.isoformat(),
+                "drama_name": str(task.get("drama_name") or ""),
+                "stat_cost": round(_to_float(task.get("stat_cost")), 2),
+                "roi_24h": round(_to_float(task.get("roi_24h")), 2),
+                "dedup": bool(res.get("dedup")),
+                "message_id": str(res.get("message_id") or ""),
+            }
+            seen_active.pop(tid, None)
+            sent.append({
+                "task_id": tid,
+                "drama_name": str(task.get("drama_name") or ""),
+                "dedup": bool(res.get("dedup")),
+            })
+        else:
+            err_msg = (res.get("error") if isinstance(res, dict) else str(res)) or "send failed"
+            errors.append(f"{tid}: {err_msg}")
+
+    cutoff_dt = cur - timedelta(days=7)
+    _prune_ended_card_state_map(notified, cutoff_dt, ("sent_at",))
+    _prune_ended_card_state_map(seen_active, cutoff_dt, ("last_seen_at", "first_seen_at"))
+    _atomic_write_json(state_path, state)
+
+    return {
+        "ok": True,
+        "initialized": is_first_init,
+        "baseline_skipped": baseline_skipped,
+        "filtered_count": filtered_count,
+        "sent": sent,
+        "sent_count": len(sent),
+        "errors": errors[:10],
+    }
+
+
 def refresh_active_raise_monitor(
     *,
     now: datetime | None = None,
@@ -646,6 +1126,10 @@ def refresh_active_raise_monitor(
     mon_module: Any = None,
     force_meta_refresh: bool = False,
     archive_fn: Callable[[list[dict[str, Any]]], Any] | None = None,
+    notify_ended: bool = False,
+    ended_state_path: Path = cfg.ENDED_CARD_STATE_PATH,
+    notify_send_fn: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+    live_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Refresh task-isolated active material raise monitor and persist active_raise_cache.json."""
     cur = now or beijing_now()
@@ -1063,6 +1547,11 @@ def refresh_active_raise_monitor(
         "tasks": merged_tasks,
         "warnings": warnings[:20],
     }
+    _test_tier_ids = _collect_test_tier_task_ids(history_path=history_path)
+    for t in merged_tasks:
+        tid = str(t.get("task_id") or "").strip()
+        t["is_test_tier"] = bool(tid and tid in _test_tier_ids)
+
     _atomic_write_json(cache_path, result)
     if merged_tasks and (archive_fn is not None or cache_path == cfg.ACTIVE_RAISE_CACHE_PATH):
         try:
@@ -1073,6 +1562,17 @@ def refresh_active_raise_monitor(
                 archive_tasks_to_core(merged_tasks, now=cur)
         except Exception:
             pass
+    if notify_ended:
+        try:
+            result["end_notify"] = notify_ended_raise_tasks(
+                merged_tasks,
+                now=cur,
+                state_path=ended_state_path,
+                live_cfg=live_cfg,
+                send_fn=notify_send_fn,
+            )
+        except Exception as exc:
+            result["end_notify"] = {"ok": False, "error": str(exc), "sent_count": 0}
     return result
 
 
@@ -1685,10 +2185,16 @@ def main() -> int:
     parser.add_argument("--stop", action="store_true", help="Stop active raise task on project")
     parser.add_argument("--project-id", default="", help="Project ID to stop")
     parser.add_argument("--task-id", default="", help="Optional task ID")
+    parser.add_argument("--notify-ended", action="store_true", help="Send Feishu summary cards for newly ended tasks")
     args = parser.parse_args()
 
     if args.stop:
         res = stop_project_raise_task(args.project_id, task_id=args.task_id)
+        if args.notify_ended and res.get("ok") and args.task_id:
+            try:
+                refresh_active_raise_monitor(force_meta_refresh=True, notify_ended=True)
+            except Exception:
+                pass
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get("ok") else 1
 
@@ -1697,7 +2203,7 @@ def main() -> int:
         print(json.dumps(res, ensure_ascii=False))
         return 0 if res.get("ok") else 1
 
-    res = refresh_active_raise_monitor(force_meta_refresh=args.force_meta)
+    res = refresh_active_raise_monitor(force_meta_refresh=args.force_meta, notify_ended=args.notify_ended)
     print(json.dumps({
         "ok": res["ok"],
         "generated_at": res["generated_at"],

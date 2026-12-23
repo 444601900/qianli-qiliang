@@ -21,7 +21,7 @@ const serial=Number(process.argv[2])
 if(!Number.isSafeInteger(serial)||serial<2)throw Error('Usage: node release.mjs <increasing integer starting at 2>')
 if(git('status','--porcelain').trim())throw Error('Commit reviewed source first')
 const {version:tag,serial:expected}=JSON.parse(git('show','HEAD:version.json'))
-if(serial!==expected||!/^RC8\.\d+(\.\d+)?$/.test(tag))throw Error('请核对 version.json 中的版本名和发布序号')
+if(serial!==expected||!/^RC\d+\.\d+(\.\d+)?$/.test(tag))throw Error('请核对 version.json 中的版本名和发布序号')
 const sections=git('show','HEAD:CHANGELOG.md').split('## '+tag+'\n')
 const notes=sections.length===2?sections[1].split('\n## ')[0].trim():''
 if(!/^- \S/.test(notes))throw Error('请在 CHANGELOG.md 中填写 '+tag+' 本次更新内容')

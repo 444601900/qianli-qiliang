@@ -110,6 +110,8 @@ def _collect_in_flight_project_ids(
     for entry in (pending.get("batches") or {}).values():
         if not isinstance(entry, dict):
             continue
+        if str(entry.get("kind") or "") == "ended_relaunch":
+            continue
         if str(entry.get("status") or "") not in ("pending", "processing"):
             continue
         exp_txt = str(entry.get("expires_at") or "").strip()
@@ -593,11 +595,17 @@ def run_once(
         progress(f"已成功发送 {delivered} 张卡，正在刷新起量任务")
         try:
             from .active_monitor import refresh_active_raise_monitor
-            active_res = refresh_active_raise_monitor(now=now, token=token)
+            active_res = refresh_active_raise_monitor(
+                now=now,
+                token=token,
+                notify_ended=bool(live and confirmed and live_cfg.get("endNotifyEnabled", True) is not False),
+                live_cfg=live_cfg,
+            )
             report["active_raise_monitor"] = {
                 "ok": active_res.get("ok"),
                 "active_count": active_res.get("active_count", 0),
                 "today_total_count": active_res.get("today_total_count", 0),
+                "end_notify": active_res.get("end_notify"),
             }
         except Exception as exc:
             warnings.append(f"刷新素材起量中监控异常: {exc}")
