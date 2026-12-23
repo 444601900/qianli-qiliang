@@ -425,9 +425,9 @@ export function upsertRaiseTaskArchive(db, tasks = []) {
       tier_key = CASE WHEN excluded.raise_budget > 0 THEN excluded.tier_key ELSE raise_task_archive.tier_key END,
       source = CASE WHEN excluded.source != '' AND excluded.source != 'report' THEN excluded.source WHEN raise_task_archive.source = '' THEN excluded.source ELSE raise_task_archive.source END,
       trigger_channel = CASE WHEN excluded.trigger_channel != '' THEN excluded.trigger_channel ELSE raise_task_archive.trigger_channel END,
-      entry_proj_cost = CASE WHEN excluded.entry_proj_cost > 0 THEN excluded.entry_proj_cost ELSE raise_task_archive.entry_proj_cost END,
-      entry_proj_gmv = CASE WHEN excluded.entry_proj_gmv > 0 THEN excluded.entry_proj_gmv ELSE raise_task_archive.entry_proj_gmv END,
-      entry_proj_roi = CASE WHEN excluded.entry_proj_roi > 0 THEN excluded.entry_proj_roi ELSE raise_task_archive.entry_proj_roi END,
+      entry_proj_cost = CASE WHEN raise_task_archive.entry_proj_cost <= 0 AND excluded.entry_proj_cost > 0 THEN excluded.entry_proj_cost ELSE raise_task_archive.entry_proj_cost END,
+      entry_proj_gmv = CASE WHEN raise_task_archive.entry_proj_gmv <= 0 AND excluded.entry_proj_gmv > 0 THEN excluded.entry_proj_gmv ELSE raise_task_archive.entry_proj_gmv END,
+      entry_proj_roi = CASE WHEN raise_task_archive.entry_proj_roi <= 0 AND excluded.entry_proj_roi > 0 THEN excluded.entry_proj_roi ELSE raise_task_archive.entry_proj_roi END,
       stat_cost = CASE
         WHEN raise_task_archive.finalize_state = 'finalized' AND raise_task_archive.verify_state = 'verified' AND excluded.finalize_state != 'finalized' THEN raise_task_archive.stat_cost
         ELSE excluded.stat_cost

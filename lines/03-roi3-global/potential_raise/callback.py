@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import threading
@@ -128,6 +129,75 @@ def _import_global_monitor():
     return mon, rq
 
 
+PENDING_BATCHES_MAX_AGE_HOURS = 48
+PENDING_BATCHES_MAX_ENTRIES = 80
+
+
+def _parse_batch_dt(raw: Any, default_tz: Any) -> datetime | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text)
+    except Exception:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=default_tz)
+    return dt
+
+
+def prune_pending_batches(
+    data: dict[str, Any],
+    *,
+    max_age_hours: float = PENDING_BATCHES_MAX_AGE_HOURS,
+    max_entries: int = PENDING_BATCHES_MAX_ENTRIES,
+    now: datetime | None = None,
+) -> int:
+    """Prune stale historical batch entries while keeping active/undated entries."""
+    batches = data.get("batches")
+    if not isinstance(batches, dict) or not batches:
+        return 0
+    cur_now = now or beijing_now()
+    default_tz = cur_now.tzinfo
+    cutoff = cur_now - timedelta(hours=float(max_age_hours))
+
+    kept: dict[str, Any] = {}
+    historical: list[tuple[datetime, str, Any]] = []
+    for tk, entry in batches.items():
+        if not isinstance(entry, dict):
+            kept[tk] = entry
+            continue
+        status = str(entry.get("status") or "").strip().lower()
+        if status == "processing":
+            kept[tk] = entry
+            continue
+        exp_dt = _parse_batch_dt(entry.get("expires_at"), default_tz)
+        if status == "pending" and exp_dt is not None and exp_dt > cur_now:
+            kept[tk] = entry
+            continue
+        ref_dt: datetime | None = None
+        for key in ("action_at", "finished_at", "created_at", "expires_at"):
+            ref_dt = _parse_batch_dt(entry.get(key), default_tz)
+            if ref_dt is not None:
+                break
+        if ref_dt is None:
+            kept[tk] = entry
+            continue
+        if ref_dt < cutoff:
+            continue
+        historical.append((ref_dt, tk, entry))
+
+    historical.sort(key=lambda item: item[0], reverse=True)
+    limit = max(0, int(max_entries))
+    for _ref_dt, tk, entry in historical[:limit]:
+        kept[tk] = entry
+
+    removed = len(batches) - len(kept)
+    if removed > 0:
+        data["batches"] = kept
+    return removed
+
+
 def load_pending_batches(path: Path = cfg.PENDING_BATCHES_PATH) -> dict[str, Any]:
     if not path.exists():
         return {"batches": {}}
@@ -141,18 +211,32 @@ def load_pending_batches(path: Path = cfg.PENDING_BATCHES_PATH) -> dict[str, Any
     return {"batches": {}}
 
 
-def save_pending_batches(data: dict[str, Any], path: Path = cfg.PENDING_BATCHES_PATH) -> None:
+def save_pending_batches(
+    data: dict[str, Any],
+    path: Path = cfg.PENDING_BATCHES_PATH,
+    *,
+    prune: bool = True,
+) -> None:
+    if prune and isinstance(data, dict):
+        prune_pending_batches(data)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    for idx in range(4):
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    try:
+        for idx in range(4):
+            try:
+                tmp.replace(path)
+                return
+            except PermissionError:
+                if idx >= 3:
+                    raise
+                time.sleep(0.02 * (idx + 1))
+    except Exception:
         try:
-            tmp.replace(path)
-            return
-        except PermissionError:
-            if idx >= 3:
-                raise
-            time.sleep(0.02 * (idx + 1))
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def load_cooldowns(path: Path = cfg.COOLDOWN_PATH) -> dict[str, Any]:
@@ -665,6 +749,8 @@ def _stop_project_active_raise_tasks(
         except Exception:
             eff_token = ""
 
+    _retryable_oe_codes = {40100, 40110, 40130, 50000, 51010}
+    target_sid = str(target_schedule_id or "").strip()
     can_official = bool(
         (eff_token and aid.isdigit() and pid.isdigit())
         or (api_get_fn is not None and api_post_fn is not None and pid.isdigit())
@@ -675,9 +761,16 @@ def _stop_project_active_raise_tasks(
             active_rows, src = matcher.fetch_active_raise_tasks(
                 aid, pid, eff_token, api_get_fn=(api_get_fn or collector.oe_api_get)
             )
-            if src != "error" and not active_rows:
+            if src == "error":
+                if target_sid:
+                    # 单任务精确关停：前置查询撞频控/超时时直接按 schedule_id 走官方 delete
+                    to_delete = [{"schedule_id": target_sid}]
+                else:
+                    last_err = "巨量官方查询在跑起量任务失败（可能触发频控 40100/40110 或网络超时，请稍后重试）"
+                    to_delete = None
+            elif not active_rows:
                 return {"ok": True, "channel": "official_openapi", "deleted": 0, "deleted_schedule_ids": []}
-            if src != "error":
+            else:
                 to_delete = _select_conflicting_active_tasks(
                     active_rows,
                     target_material_ids=target_material_ids,
@@ -691,6 +784,7 @@ def _stop_project_active_raise_tasks(
                         "deleted_schedule_ids": [],
                         "skipped_non_conflicting": len(active_rows),
                     }
+            if to_delete is not None:
                 if enforce_quota_guard and (
                     is_locked
                     or cur_del_cnt >= _arc.DELETE_QUOTA_BLOCK_THRESHOLD
@@ -709,26 +803,61 @@ def _stop_project_active_raise_tasks(
 
                 post_fn = api_post_fn or collector.oe_api_post
                 deleted_ids: list[str] = []
+                del_attempts = max(1, int(max_attempts))
                 for row in to_delete:
                     sid = str(row.get("schedule_id") or row.get("scheduleId") or row.get("task_id") or "").strip()
                     if not sid:
                         continue
-                    d_resp = post_fn(
-                        "/open_api/v3.0/oc_project/tools_material_raise/delete/",
-                        {
-                            "advertiser_id": int(aid) if aid.isdigit() else aid,
-                            "project_id": int(pid) if pid.isdigit() else pid,
-                            "schedule_id": int(sid) if sid.isdigit() else sid,
-                        },
-                        eff_token,
-                        attempts=1,
-                    )
-                    if int(d_resp.get("code") or 0) != 0:
+                    sid_val: int | str = int(sid) if sid.isdigit() else sid
+                    d_resp: dict[str, Any] = {}
+                    d_code = 0
+                    d_msg = ""
+                    for att in range(1, del_attempts + 1):
+                        d_resp = post_fn(
+                            "/open_api/v3.0/oc_project/tools_material_raise/delete/",
+                            {
+                                "advertiser_id": int(aid) if aid.isdigit() else aid,
+                                "project_id": int(pid) if pid.isdigit() else pid,
+                                "schedule_ids": [sid_val],
+                            },
+                            eff_token,
+                            attempts=1,
+                        )
+                        d_code = int(d_resp.get("code") or 0)
                         d_msg = str(d_resp.get("message") or d_resp.get("msg") or "")
-                        if "已结束" not in d_msg and "不存在" not in d_msg:
-                            last_err = f"巨量官方关停失败 {d_resp.get('code')}: {d_msg}"
-                            _record_deleted(deleted_ids, "official_openapi")
-                            return {"ok": False, "error": last_err, "deleted_schedule_ids": deleted_ids}
+                        if d_code == 0 and isinstance(d_resp.get("data"), dict):
+                            d_data = d_resp["data"]
+                            err_items = (
+                                d_data.get("errors")
+                                or d_data.get("error_list")
+                                or d_data.get("fail_list")
+                                or []
+                            )
+                            if isinstance(err_items, list) and err_items:
+                                first_err = err_items[0] if isinstance(err_items[0], dict) else {}
+                                err_msg = str(
+                                    first_err.get("error_message")
+                                    or first_err.get("message")
+                                    or first_err.get("msg")
+                                    or first_err.get("reason")
+                                    or err_items[0]
+                                ).strip()
+                                if "已结束" not in err_msg and "不存在" not in err_msg:
+                                    try:
+                                        d_code = int(first_err.get("error_code") or first_err.get("code") or -1)
+                                    except Exception:
+                                        d_code = -1
+                                    d_msg = err_msg
+                        if d_code == 0 or "已结束" in d_msg or "不存在" in d_msg:
+                            break
+                        if d_code in _retryable_oe_codes and att < del_attempts:
+                            sleep_fn(1.0 * att)
+                            continue
+                        break
+                    if d_code != 0 and "已结束" not in d_msg and "不存在" not in d_msg:
+                        last_err = f"巨量官方关停失败 {d_code}: {d_msg}"
+                        _record_deleted(deleted_ids, "official_openapi")
+                        return {"ok": False, "error": last_err, "deleted_schedule_ids": deleted_ids}
                     deleted_ids.append(sid)
                 if deleted_ids:
                     _record_deleted(deleted_ids, "official_openapi")

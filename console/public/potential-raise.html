@@ -756,6 +756,7 @@
     let manHistoryTimer = null;
     let manualPreview = null;
     const pendingDrafts = new Map();
+    const pendingUnchecked = new Map();
 
     function getBjDateStr(offsetDays = 0) {
       const ms = Date.now() + 8 * 3600 * 1000 + Number(offsetDays || 0) * 86400 * 1000;
@@ -1438,6 +1439,9 @@
       for (const k of pendingDrafts.keys()) {
         if (!activeTickets.has(k)) pendingDrafts.delete(k);
       }
+      for (const k of pendingUnchecked.keys()) {
+        if (!activeTickets.has(k)) pendingUnchecked.delete(k);
+      }
 
       const cfgObj = snap.config || {};
       const regDefBudget = Number(cfgObj.raiseBudget ?? 128888);
@@ -1529,7 +1533,9 @@
                 ${targets.map((t) => {
                   const q = getProjectDeleteQuota(t.project_id, t.delete_count_7d);
                   const chkDisabled = (isProc || q.locked) ? 'disabled' : '';
-                  const chkAttr = q.locked ? '' : 'checked';
+                  const uncheckedSet = pendingUnchecked.get(String(entry.ticket || '')) || null;
+                  const isChecked = !q.locked && !(uncheckedSet && uncheckedSet.has(String(t.project_id)));
+                  const chkAttr = isChecked ? 'checked' : '';
                   return `
                   <label class="pr-item-row" style="cursor:${q.locked ? 'not-allowed' : 'pointer'};${q.locked ? 'opacity:.6' : ''}">
                     <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
@@ -2460,6 +2466,17 @@
       }
       pendingDrafts.set(ticket, { sw, stopOld, budget: Number(inpB.value), hours: Number(inpH.value) });
     });
+    qs('#panel-pending').addEventListener('change', (ev) => {
+      const projChk = ev.target.closest('.js-proj-chk');
+      if (!projChk) return;
+      const ticket = String(projChk.dataset.ticket || '');
+      const pid = String(projChk.value || '');
+      if (!ticket || !pid) return;
+      let set = pendingUnchecked.get(ticket);
+      if (!set) { set = new Set(); pendingUnchecked.set(ticket, set); }
+      if (projChk.checked) set.delete(pid);
+      else set.add(pid);
+    });
     qs('#panel-pending').addEventListener('input', (ev) => {
       const row = ev.target.closest('.pr-pending-opts');
       if (!row) return;
@@ -2504,7 +2521,7 @@
           raiseOptions: { adjustMaterialSwitch: sw, budget, hours, stopExistingTasks: stopOld },
         });
         toast(res.ok ? `已提交 ${pids.length} 个项目起量（飞书群卡已同步）` : `${res.data?.error || '提交失败'}`);
-        if (res.ok) pendingDrafts.delete(ticket);
+        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); }
         await load();
         return;
       }
@@ -2513,6 +2530,7 @@
         const ticket = btnCancel.dataset.ticket;
         const res = await apiPost('/api/potential-raise/action', { action: 'cancel', ticket });
         toast(res.ok ? '已取消并置入冷却（飞书群卡已同步）' : `${res.data?.error || '取消失败'}`);
+        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); }
         await load();
       }
     });

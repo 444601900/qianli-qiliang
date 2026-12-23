@@ -163,6 +163,17 @@ def normalize_task_for_archive(
     gmv_24h = round(float(task.get("billing_gmv_24h") or 0), 2)
     roi_24h = round(float(task.get("roi_24h") or ((gmv_24h / stat_cost) if stat_cost > 0 else 0)), 2)
 
+    # 仅在同日快照（task_date == 当前北京时间日期）时允许从当日大盘 project_cost_today 自动回填，
+    # 防止跨天同步时把新一天的项目消耗覆盖到前一天任务上，造成虚假基准值。
+    cur_date_txt = cur.strftime("%Y-%m-%d")
+    allow_today_snapshot = (task_date == cur_date_txt)
+    explicit_entry_cost = float(task.get("entry_proj_cost") or 0)
+    explicit_entry_gmv = float(task.get("entry_proj_gmv") or 0)
+    explicit_entry_roi = float(task.get("entry_proj_roi") or 0)
+    today_proj_cost = float(task.get("project_cost_today") or 0) if allow_today_snapshot else 0.0
+    today_proj_gmv = float(task.get("project_gmv_today") or 0) if allow_today_snapshot else 0.0
+    today_proj_roi = float(task.get("project_roi_today") or 0) if allow_today_snapshot else 0.0
+
     return {
         "task_id": tid,
         "project_id": pid,
@@ -185,9 +196,9 @@ def normalize_task_for_archive(
         "tier_key": tier_key,
         "source": str(task.get("source") or ""),
         "trigger_channel": str(task.get("trigger_channel") or ""),
-        "entry_proj_cost": round(float(task.get("entry_proj_cost") or task.get("project_cost_today") or 0), 2),
-        "entry_proj_gmv": round(float(task.get("entry_proj_gmv") or task.get("project_gmv_today") or 0), 2),
-        "entry_proj_roi": round(float(task.get("entry_proj_roi") or task.get("project_roi_today") or 0), 2),
+        "entry_proj_cost": round(explicit_entry_cost if explicit_entry_cost > 0 else today_proj_cost, 2),
+        "entry_proj_gmv": round(explicit_entry_gmv if explicit_entry_gmv > 0 else today_proj_gmv, 2),
+        "entry_proj_roi": round(explicit_entry_roi if explicit_entry_roi > 0 else today_proj_roi, 2),
         "stat_cost": stat_cost,
         "billing_gmv_24h": gmv_24h,
         "roi_24h": roi_24h,

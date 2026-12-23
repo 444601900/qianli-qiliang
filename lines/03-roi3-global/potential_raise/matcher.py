@@ -84,6 +84,7 @@ def fetch_nodj_project_metrics_map(
     date_text: str | None = None,
     *,
     owner_keyword: str = cfg.OWNER_NOTE_KEYWORD,
+    include_disabled: bool = False,
     nodj_post_fn: Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Fetch today's cost/GMV/ROI map by project_id from nodj pageProject (zero 40100)."""
@@ -102,16 +103,19 @@ def fetch_nodj_project_metrics_map(
     dtxt = str(date_text or beijing_now().strftime("%Y-%m-%d"))
     out: dict[str, dict[str, float]] = {}
     for page in range(1, 11):
+        body: dict[str, Any] = {
+            "page": page,
+            "pageSize": 100,
+            "putBeginDate": dtxt,
+            "putEndDate": dtxt,
+        }
+        # nodj pageProject 传双元素 statusFirst 数组会返回 total=0，包含暂停项目时不传 statusFirst
+        if not include_disabled:
+            body["statusFirst"] = ["PROJECT_STATUS_ENABLE"]
         try:
             resp = eff_post(
                 "/api/statistics/oe/roi3/project/manager/pageProject",
-                {
-                    "page": page,
-                    "pageSize": 100,
-                    "putBeginDate": dtxt,
-                    "putEndDate": dtxt,
-                    "statusFirst": ["PROJECT_STATUS_ENABLE"],
-                },
+                body,
                 nodj_headers or {},
             )
         except Exception:
