@@ -2,7 +2,7 @@
 """CLI runner for organization-wide dual-line potential material radar -> reverse match -> same-drama merged card."""
 from __future__ import annotations
 
-import argparse, re
+import argparse, re, secrets
 import hashlib
 import json
 import sys
@@ -195,6 +195,30 @@ def progress(stage,failed=False):
 def report_progress(label):
     return lambda done,total,failed: progress(f"{label}素材报表已处理 {done}/{total} 户，失败 {failed} 户")
 
+def diagnose_reports(errors):
+    groups = {}
+    for row in errors:
+        err = str(row["error"])
+        line = "常规" if row["line"] == "normal" else "全域"
+        key = (line, reason(err))
+        if key not in groups:
+            detail = err.split(" ", 2)[-1] if err.startswith("报表接口错误 code=") else ""
+            tail = str(row["advertiser_id"])[-4:]
+            groups[key] = dict(line=line, error=key[1], count=0, sample=tail if tail.isdigit() else "", detail=detail)
+        groups[key]["count"] += 1
+    return list(groups.values())
+
+
+def web_drafts(report, config, now):
+    if report["partial"] or report["mode"] != "web":
+        return []
+    expiry = (now + timedelta(minutes=int(config["cardExpireMinutes"]))).isoformat()
+    return [dict(ticket="web-"+secrets.token_hex(12), kind="web", status="pending",
+                 created_at=now.isoformat(), expires_at=expiry, drama_name=b["drama_name"],
+                 bundle=b, message_id="")
+            for b in report["drama_bundles"] if b.get("push_eligible") and b.get("targets") and b.get("potential_materials")]
+
+
 def reason(err):
     s=str(err)
     if "40102" in s or "40103" in s:return "Token 已失效，请重新授权"
@@ -221,7 +245,12 @@ def run_once(
     skip_active_check: bool = False,
     refresh_active: bool = False,
     by_list: bool = False,
+    web: bool = False,
 ) -> dict[str, Any]:
+    record("web-drafts.json", {})
+    record("report-diagnostics.json", {})
+    if web and (live or by_list or skip_active_check):
+        raise ValueError("网页扫描模式冲突")
     live_cfg = cfg.load_live_config()
     now = beijing_now()
     date_text = now.strftime("%Y-%m-%d")
@@ -310,7 +339,9 @@ def run_once(
     if by_list:warnings.append("按导入清单读取当天报表，清单可能不含新增账户")
     if cached:warnings.append("部分账户列表来自同组织当日缓存")
     if scan_errors:
-        warnings.append(str(len(scan_errors))+" 户报表失败，"+reason(scan_errors[0]["error"]))
+        groups = diagnose_reports(scan_errors)
+        record("report-diagnostics.json", dict(at=now.isoformat(), groups=groups))
+        warnings.append(str(len(scan_errors))+" 户报表失败，展开「报表诊断」查看分线错误码和请求号")
     if (failed or scan_errors) and len(univ_accounts)+len(norm_accounts)<=len(scan_errors):
         raise ValueError("；".join(warnings))
     progress("分析素材")
@@ -562,7 +593,7 @@ def run_once(
 
     report = {
         "ok": True,
-        "mode": "live" if (live and confirmed) else "dry_run",
+        "mode": "live" if (live and confirmed) else ("web" if web else "dry_run"),
         "generated_at": now.isoformat(),
         "date": date_text,
         "health_9223": health_9223,
@@ -590,6 +621,11 @@ def run_once(
         cfg.LATEST_REPORT_PATH.parent.mkdir(parents=True,exist_ok=True)
         cfg.LATEST_REPORT_PATH.write_text(json.dumps(report,ensure_ascii=False),"utf8")
         ebp_guard.complete()
+        if web:
+            drafts = web_drafts(report, live_cfg, now)
+            record("web-drafts.json", dict(at=report["generated_at"], drafts=drafts,
+                   org=str(live_cfg["ebpId"]), owner=live_cfg["ownerNoteKeyword"]))
+            report["web_count"] = len(drafts)
     delivered=sum(1 for row in sent_cards if (row.get("send") or {}).get("ok"))
     if refresh_active and not partial:
         progress(f"已成功发送 {delivered} 张卡，正在刷新起量任务")
@@ -625,19 +661,21 @@ def main() -> int:
     parser.add_argument("--confirmed", action="store_true", help="Safety gate for live notifications")
     parser.add_argument("--skip-active-check", action="store_true", help="Skip official active task check")
     parser.add_argument("--by-list", action="store_true")
+    parser.add_argument("--web", action="store_true")
     args = parser.parse_args()
     report = run_once(
         live=args.live,
         confirmed=args.confirmed,
         skip_active_check=args.skip_active_check,
-        refresh_active=True,by_list=args.by_list,
+        refresh_active=True,by_list=args.by_list,web=args.web,
     )
+    report.setdefault("web_count", 0)
     print(json.dumps({
         k: report[k] for k in (
             "ok", "mode", "generated_at", "health_9223", "warnings",
             "universal_source", "normal_source",
             "universal_accounts_count", "normal_accounts_count",
-            "potential_materials_count", "matched_drama_bundles_count", "sent_cards", "scan_errors_count","partial",
+            "potential_materials_count", "matched_drama_bundles_count", "sent_cards", "scan_errors_count","partial","web_count",
         )
     }, ensure_ascii=False, indent=2))
     return 0

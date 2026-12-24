@@ -26,7 +26,7 @@
 <p>启动监听后，在该应用的事件与回调中配置长连接，订阅卡片回传交互 card.action.trigger，发布更改。仅指定群内的指定用户可操作本机发出的卡片。请勿与另一台运行中的机器人共用同一应用。</p><output id="ws"></output></section>
 <section><h2><strong>04</strong>飞书多维表格</h2><p>为应用开通多维表格权限并发布。先保存第 03 步的应用信息，再点「创建或复用配置」，使用个人身份时再点击登录，按终端或浏览器提示授权。机器人身份需给应用授予表格编辑权限。这里只准备登录配置，实际建表请到看板的复盘表设置。</p>
 <nav><button data-op="profile">创建或复用配置</button><button data-op="lark">登录多维表格</button><a href="/p/potential-raise/">进入看板配置复盘表 ↗</a></nav><output id="cli"></output></section>
-<section><h2><strong>05</strong>运行与定时扫描</h2><p>首次建议先到看板点击「立即扫描」，核对组织、匹配结果、预算和时长。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
+<section><h2><strong>05</strong>运行与定时扫描</h2><p>看板「立即扫描」完整采集后可直接选择项目和素材，不需要飞书监听。扫描不会自动起量，新扫描会替换未提交的网页批次。这里的扫描会向指定群发卡，卡片确认或看板直接提交会真实操作广告账户。自动同步启用后会写入已配置的表格。</p>
 <div class="row"><label>间隔（分钟）<input id="mins" type="number" value="30" min="5" max="1440"></label><button data-op="push">立即扫描并发卡</button><button class="primary" data-op="schedule">启用定时扫描与发卡</button><button data-op="stop">停止定时</button></div><output id="job"></output><p id="scanStatus" role="status" hidden></p>
 <p>定时任务和监听仅在本次程序运行期间有效。关闭网页不停止服务。退出前请检查是否有正在提交的起量任务。</p></section>
 <section id="updates"><h2><strong>06</strong>云端更新 · <span id="cloudVersion">__RELEASE_VERSION__</span>　<output id="updateState">正在读取版本…</output></h2>

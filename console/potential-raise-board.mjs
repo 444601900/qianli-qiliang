@@ -344,12 +344,16 @@ export async function readPotentialRaiseSnapshot({
     .sort((a, b) => String(b?.created_at || '').localeCompare(String(a?.created_at || '')))
     .slice(0, 50);
 
-  const activePending = batches.filter((b) => {
+  const web = readJsonSafe(join(rtDir, 'web-drafts.json'), {}) || {};
+  const webRows = !manualScanInflight && !usePreview && !invalid && prior.mode === 'web' && prior.partial === false &&
+    web.at === prior.generated_at && web.org === String(cfg.ebpId) && web.owner === cfg.ownerNoteKeyword && Array.isArray(web.drafts)
+    ? web.drafts.filter(row => Date.parse(row.expires_at) > nowMs && !pendingRaw.batches?.[row.ticket]) : [];
+  const activePending = webRows.concat(batches.filter((b) => {
     if (b?.kind === 'digest' || b?.kind === 'ended_relaunch') return false;
     if (b?.status !== 'pending' && b?.status !== 'processing') return false;
     const exp = Date.parse(b.expires_at || '');
     return !Number.isFinite(exp) || exp > nowMs;
-  });
+  }));
 
   const [archiveStats, quotaResp] = await Promise.all([
     fetchCoreArchiveJson('/api/potential-raise/archive/stats', { days: 7 }, { coreUrl, fetcher }),
@@ -406,6 +410,7 @@ export async function readPotentialRaiseSnapshot({
   return {
     ok: true,
     at: new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' '),
+    reportDiagnostics: readJsonSafe(join(rtDir, 'report-diagnostics.json'), {}) || {},
     config: cfg,
     health9223,
     manualScan: {
@@ -568,6 +573,8 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
       }
       if (mode === 'live' && body?.live === true && body?.confirmed === true) {
         args.push('--live', '--confirmed');
+      } else if (mode === 'live' && body.web === true && !body.accountList && !body.live) {
+        args.push('--web');
       }
       const r = await runPythonModule(args, { ...opts, repoRoot });
       if(r.timedOut)return {status:504,body:{ok:false,error:'扫描超过 15 分钟。发卡结果未确认，请先核对飞书群和看板记录，不要重复提交。'}};

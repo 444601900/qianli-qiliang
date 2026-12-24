@@ -540,6 +540,9 @@
       </div>
     </section>
 
+    <details id="reportDiag" hidden style="margin:10px 0;padding:12px;background:#fff;border-radius:10px">
+      <summary style="cursor:pointer">报表诊断</summary><div id="reportDiagBody" style="white-space:pre-wrap;line-height:1.8"></div>
+    </details>
     <div id="scanNotice" role="status" hidden style="padding:14px 18px;background:#fff3db;color:#834505;border:1px solid #eac486;border-radius:12px;margin-bottom:14px"></div>
     <!-- KPI Strip -->
     <section class="pr-kpis">
@@ -549,7 +552,7 @@
         <div class="pr-kpi-sub" id="kpiAccounts">全域 0 户 · 常规 0 户</div>
       </div>
       <div class="pr-kpi">
-        <div class="pr-kpi-lbl"><span>待确认起量批次</span><span class="pr-badge warn">群卡同步</span></div>
+        <div class="pr-kpi-lbl"><span>待确认起量批次</span><span class="pr-badge warn">网页 / 飞书</span></div>
         <div class="pr-kpi-val warn" id="kpiPending">0</div>
         <div class="pr-kpi-sub" id="kpiMatched">最近扫描命中 0 部剧</div>
       </div>
@@ -873,6 +876,14 @@
       const notice = snap.manualScan?.notice || '';
       const until = snap.manualScan?.until || 0;
       const retry = until>Date.now() ? ' 本机将在 '+new Date(until).toLocaleTimeString('zh-CN',{hour12:false})+' 后允许重试。' : '';
+      const diag=snap.reportDiagnostics || {};
+      const groups=diag.groups || [];
+      qs('#reportDiag').hidden=!groups.length;
+      qs('#reportDiagBody').textContent=[
+        '扫描时间 '+(diag.at||'').slice(0,19).replace('T',' ')+' · 每组展示首条失败样例',
+        ...groups.map(g=>g.line+'线 · '+g.count+' 户 · '+g.error+' · 账户尾号 '+(g.sample||'未知')+' '+g.detail),
+        '请核对巨量授权是否覆盖失败账户。可用请求号向平台查询原因，请勿发送 Token 或 Cookie。'
+      ].join('\n');
       const preview=snap.manualScan?.preview;
       qs('#scanNotice').hidden=!notice;
       qs('#scanNotice').textContent=(snap.manualScan?.progressAt?.slice(11,19)||'')+' '+notice+retry+(preview?' 当前显示只读预览。':sum.lastScanAt?' 当前显示上次完整扫描结果。':' 尚无完整结果，账户数未知。');
@@ -889,7 +900,7 @@
       }
       qs('#kpiRetry').textContent = sum.retryQueueCount || 0;
 
-      qs('#cntPending').textContent = (snap.pendingBatches || []).length || (snap.latestBundles || []).length || 0;
+      qs('#cntPending').textContent = (snap.pendingBatches || []).length;
       if (qs('#cntActive')) qs('#cntActive').textContent = actCnt;
       if (qs('#cntTestActive')) qs('#cntTestActive').textContent = Number(sum.activeTestTierCount ?? (actMon.tasks || []).filter((t) => Boolean(t?.is_active) && Boolean(t?.is_test_tier)).length);
       if (qs('#cntReview')) qs('#cntReview').textContent = Number(snap.archiveOverview?.taskCount || reviewStatsData?.overview?.taskCount || 0);
@@ -1524,7 +1535,7 @@
         }
         box.innerHTML = `
           <div class="pr-preview-hd">
-            <span>当前无待确认飞书群卡；下方为最近一轮扫描命中的 <strong>${bundles.length} 部剧</strong>（已在冷却期或刚处理完毕）</span>
+            <span>当前无待确认批次，以下 <strong>${bundles.length} 部剧</strong> 仅供查看。${snap.manualScan?.preview ? "请完成全量扫描后再起量。" : "点击「立即扫描」生成符合条件的网页批次。"}</span>
             <span class="pr-badge">60 分钟冷却 + 增量复推</span>
           </div>
           <div class="pr-preview-grid">
@@ -1537,7 +1548,7 @@
                 <div class="pr-preview-card">
                   <div class="pr-preview-top">
                     <div class="pr-drama-name" style="font-size:13.5px">${esc(b.drama_name || '-')} <span style="font-size:11.5px;color:var(--pr-mut);font-weight:400">· 命中 ${b.target_count || 0} 项</span></div>
-                    <span class="pr-badge ${b.push_eligible ? 'ok' : ''}">${b.push_eligible ? '可推卡' : '冷却中'}</span>
+                    <span class="pr-badge ${b.push_eligible ? 'ok' : ''}">${b.push_eligible ? '仅预览' : '冷却中'}</span>
                   </div>
                   ${renderDramaHistoryInline(b.drama_name)}
                   <div style="display:flex;gap:4px;flex-wrap:wrap">
@@ -1594,8 +1605,10 @@
 
       box.innerHTML = list.map((entry) => {
         const b = entry.bundle || {};
-        const pots = b.potential_materials || [];
         const targets = b.targets || [];
+        const pots = entry.kind === 'web'
+          ? [...new Map(targets.flatMap(t=>t.materials||[]).map(m=>[String(m.material_id),m])).values()]
+          : b.potential_materials || [];
         const isProc = entry.status === 'processing';
         const ro = entry.raise_options || null;
         const draft = pendingDrafts.get(String(entry.ticket || '')) || null;
@@ -1617,7 +1630,7 @@
               <div class="pr-drama-title">
                 <span class="pr-drama-name">${esc(b.drama_name || entry.drama_name)}</span>
                 <span class="pr-badge ${isProc ? 'univ' : 'warn'}">${isProc ? '提交中' : '待确认'}</span>
-                ${manBadge}${roBadge}
+                <span class="pr-badge">${entry.kind === 'web' ? '网页起量 · 未发卡' : '飞书群卡'}</span>${manBadge}${roBadge}
                 <span class="pr-badge">命中 ${targets.length} 个项目</span>
                 <span class="pr-badge">有效至 ${esc(String(entry.expires_at || '').slice(11, 16))}</span>
               </div>
@@ -1648,8 +1661,8 @@
             <div class="pr-drama-body">
               <div style="grid-column:1/-1">${renderDramaHistoryInline(b.drama_name || entry.drama_name)}</div>
               <div class="pr-subbox">
-                <div class="pr-subbox-hd"><span>本组织 全组织潜力素材信号（勾选保留要起量的素材）</span><span>消耗 · GMV / ROI · 时速</span></div>
-                ${pots.slice(0, 5).map((p) => {
+                <div class="pr-subbox-hd"><span>${entry.kind==="web"?"项目可用素材":"全组织潜力素材信号"}（勾选要起量的素材）</span><span>消耗 · GMV / ROI · 时速</span></div>
+                ${(entry.kind === "web" ? pots : pots.slice(0, 5)).map((p) => {
                   const hasU = (p.lines || []).includes('universal') || Number(p.org_gmv_today || 0) > 0 || Number(p.org_roi_today || 0) > 0;
                   const subLine = hasU
                     ? `GMV ${fmtMoney(p.org_gmv_today || 0)} · ROI ${Number(p.org_roi_today || 0).toFixed(2)} · ${fmtMoney(p.gmv_1h_delta || 0)}/h`
@@ -2627,7 +2640,7 @@
         if(confirm('读取全域 '+a.universal.length+' 户、常规 '+a.normal.length+' 户的今日报表？仅预览，不发卡、不建单。'))await runScan({live:false,accountList:a});
       }catch{toast('请选择账户清单 JSON，不要选 Token 文件')}
     };
-    qs('#scanBtn').onclick=()=>runScan({live:false});
+    qs('#scanBtn').onclick=()=>runScan({live:false,web:true});
     async function runScan(body){
       qs('#scanBtn').disabled = true;
       qs('#listScan').disabled=true;
@@ -2636,6 +2649,11 @@
         const res = await apiPost('/api/potential-raise/scan',body);
         await load();
         if(res.data?.preview)await switchTab('materials');
+        else if(res.ok && body.web){
+          await switchTab('pending');
+          toast('网页待确认 '+(res.data.result?.web_count||0)+' 批，未发卡、未建单');
+          return;
+        }
         toast(res.ok ? res.data?.message||'扫描完成' : res.data?.error||'扫描失败');
         if(!res.ok){qs('#scanNotice').hidden=false;qs('#scanNotice').textContent=res.data?.error||'扫描失败'}
       }catch{toast('本机服务连接中断，请检查启动窗口')}
@@ -2740,7 +2758,7 @@
         if (sw === 'ON' && hours < 3) {
           return toast('开启放量探索时，调控时长最低 3 小时');
         }
-        if(!confirm('将按所选项目和预算实际提交起量任务，请确认。'))return;
+        if(!confirm('将实际提交 '+pids.length+' 个项目，每项目预算 ¥'+budget+'，时长 '+hours+' 小时。'+(stopOld?'将停止旧任务。':'')+'确认起量？'))return;
         btnConfirm.disabled = true;
         btnConfirm.textContent = '提交中…';
         const res = await apiPost('/api/potential-raise/action', {
@@ -2750,7 +2768,7 @@
           ...(mids.length ? { materialIds: mids } : {}),
           raiseOptions: { adjustMaterialSwitch: sw, budget, hours, stopExistingTasks: stopOld },
         });
-        toast(res.ok ? `已提交 ${pids.length} 个项目起量（飞书群卡已同步）` : `${res.data?.error || '提交失败'}`);
+        toast(res.ok ? `起量结果 · 成功 ${res.data.ok_count??0} · 重试 ${res.data.queued_count??0} · 失败 ${res.data.fail_count??0}，请核对起量记录` : `${res.data?.error || '提交失败'}`);
         if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); pendingUncheckedMats.delete(ticket); }
         await load();
         return;
@@ -2759,7 +2777,7 @@
       if (btnCancel) {
         const ticket = btnCancel.dataset.ticket;
         const res = await apiPost('/api/potential-raise/action', { action: 'cancel', ticket });
-        toast(res.ok ? '已取消并置入冷却（飞书群卡已同步）' : `${res.data?.error || '取消失败'}`);
+        toast(res.ok ? '已取消并置入冷却' : `${res.data?.error || '取消失败'}`);
         if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); }
         await load();
       }

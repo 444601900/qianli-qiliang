@@ -638,6 +638,17 @@ def _is_video_material_mode(image_mode: Any) -> bool:
     return ("视频" in s) or ("VIDEO" in s.upper())
 
 
+def report_error(payload):
+    # Only keep a redacted platform message and a trace identifier, never the response body.
+    msg = str(payload.get("message") or payload.get("msg") or "")
+    msg = re.sub(r"https?://\S+|[A-Za-z0-9_.+/=-]{8,}", "…", msg)
+    msg = re.sub(r"(?i)(token|authorization|cookie|secret|bearer).*", "…", msg)
+    msg = " ".join(msg.split())[:96]
+    rid = str(payload.get("request_id") or "")
+    trace = rid if re.fullmatch(r"[A-Za-z0-9_-]{6,80}", rid) else ""
+    return RuntimeError(f"报表接口错误 code={int(payload['code'])} {msg}" + (f" 请求号 {trace}" if trace else ""))
+
+
 def fetch_account_materials_gmv(
     advertiser_id: str,
     date_text: str,
@@ -668,7 +679,7 @@ def fetch_account_materials_gmv(
         token,
     )
     if int(payload.get("code") or 0) != 0:
-        raise RuntimeError("报表接口错误 code="+str(payload.get("code")))
+        raise report_error(payload)
     out: list[dict[str, Any]] = []
     for row in (payload.get("data") or {}).get("rows") or []:
         dims = row.get("dimensions") or {}
@@ -730,7 +741,7 @@ def fetch_account_materials_normal_cost(
         token,
     )
     if int(payload.get("code") or 0) != 0:
-        raise RuntimeError("报表接口错误 code="+str(payload.get("code")))
+        raise report_error(payload)
     out: list[dict[str, Any]] = []
     for row in (payload.get("data") or {}).get("rows") or []:
         dims = row.get("dimensions") or {}

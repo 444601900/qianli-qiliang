@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BASE_HASH = "7ffca4bd897d6043de1a0f4357a8d9b0338c0c9a772cf4914015383bf472c066"
 VERSION = json.loads((ROOT / "version.json").read_text("utf8"))
 TAG = VERSION["version"]
-if not re.fullmatch(r"RC8[.][0-9]+(?:[.][0-9]+)?", TAG) or type(VERSION["serial"]) is not int:
+if not re.fullmatch(r"RC[0-9]+[.][0-9]+(?:[.][0-9]+)?", TAG) or type(VERSION["serial"]) is not int:
     raise ValueError("Invalid version.json")
 MODULE = "lines/03-roi3-global/potential_raise/"
 

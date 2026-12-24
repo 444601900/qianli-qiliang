@@ -172,7 +172,7 @@ def prune_pending_batches(
             kept[tk] = entry
             continue
         exp_dt = _parse_batch_dt(entry.get("expires_at"), default_tz)
-        if status == "pending" and exp_dt is not None and exp_dt > cur_now:
+        if (status == "pending" or entry.get("kind") == "web") and exp_dt is not None and exp_dt > cur_now:
             kept[tk] = entry
             continue
         ref_dt: datetime | None = None
@@ -1632,6 +1632,35 @@ def _resolve_effective_raise_options(
     }, None
 
 
+def resolve_web_draft(ticket, source, action, project_ids, material_ids, overrides):
+    if source != "console":
+        return None
+    try:
+        snapshot = json.loads((cfg.RUNTIME_DIR / "web-drafts.json").read_text("utf8"))
+        latest = json.loads(cfg.LATEST_REPORT_PATH.read_text("utf8"))
+        config = cfg.load_live_config()
+        if (not latest.get("ok") or latest.get("partial") is not False or latest.get("mode") != "web"
+                or snapshot["at"] != latest["generated_at"] or latest.get("scan_errors_count") != 0
+                or snapshot["org"] != str(config["ebpId"]) or snapshot["owner"] != config["ownerNoteKeyword"]):
+            return None
+        entry = next(row for row in snapshot["drafts"] if row["ticket"] == ticket)
+        if datetime.fromisoformat(entry["expires_at"]) <= beijing_now():
+            return None
+        b = entry["bundle"]
+        if action == "potential_batch_confirm":
+            if not project_ids or not material_ids or not overrides or not all(overrides.get(k) for k in ("budget","hours","adjust_material_switch")):
+                return None
+            targets = {str(t["project_id"]): {str(m["material_id"]) for m in t["materials"]} for t in b["targets"]}
+            if not set(project_ids) <= targets.keys() or not set(material_ids) <= set().union(*targets.values()):
+                return None
+            if any(not targets[pid].intersection(material_ids) for pid in project_ids):
+                return None
+        entry.update(bundles=[b], dramas=[b["drama_name"]])
+        return entry
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return None
+
+
 def handle_potential_batch_action(
     event: dict[str, Any],
     value: dict[str, Any],
@@ -1823,6 +1852,13 @@ def handle_potential_batch_action(
     with _BATCH_LOCK:
         pending = load_pending_batches(path)
         entry = (pending.get("batches") or {}).get(ticket)
+        if ticket.startswith("web-"):
+            if entry or source != "console":
+                return {"ok": False, "error": "网页批次已处理或来源不符，请刷新看板"}
+            entry = resolve_web_draft(ticket, source, action, selected_project_ids, selected_material_ids, raise_options_override)
+            if not entry:
+                return {"ok": False, "error": "批次已失效或所选项目没有匹配的勾选素材，请刷新并核对选择"}
+            pending["batches"][ticket] = entry
         if not entry:
             return {"ok": False, "toast": {"type": "warning", "content": "该批量起量卡片记录已失效"}} if sync_mode else None
         bundle = entry.get("bundle") or {}
@@ -2046,8 +2082,8 @@ def main() -> int:
         override_opts["budget"] = args.budget
     if args.hours:
         override_opts["hours"] = args.hours
-    if args.stop_existing:
-        override_opts["stop_existing_tasks"] = True
+    if args.stop_existing or args.ticket.startswith("web-"):
+        override_opts["stop_existing_tasks"] = args.stop_existing
     if args.test_tier:
         override_opts["is_test_tier"] = True
     act = "potential_batch_confirm" if args.action == "confirm" else "potential_batch_cancel"

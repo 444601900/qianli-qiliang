@@ -98,7 +98,7 @@ class Launch {
     if(test&&!here.Equals(dest,StringComparison.OrdinalIgnoreCase))throw new Exception("测试目录应为 RaiseKit");
     Directory.CreateDirectory(dest);
     Directory.SetCurrentDirectory(dest);
-    Console.WriteLine("潜力起量 RC8.9.1   正在校验程序，请稍候…");
+    Console.WriteLine("潜力起量   正在校验程序，请稍候…");
     Console.WriteLine("工作目录  "+dest);
     Install();
     Directory.CreateDirectory("data");

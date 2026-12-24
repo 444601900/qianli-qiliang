@@ -7,6 +7,8 @@
 !/app.mjs
 !/launcher/Launch.cs
 !/tests/match.py
+!/tests/web_raise_test.py
+!/tests/web-board.mjs
 !/config/potential-raise.example.json
 !/console/potential-raise-board.mjs
 !/console/public/guide.html
