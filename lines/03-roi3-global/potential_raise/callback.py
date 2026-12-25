@@ -1645,16 +1645,37 @@ def resolve_web_draft(ticket, source, action, project_ids, material_ids, overrid
         return None
     try:
         snapshot = json.loads((cfg.RUNTIME_DIR / "web-drafts.json").read_text("utf8"))
-        latest = json.loads(cfg.LATEST_REPORT_PATH.read_text("utf8"))
+        preview_path = cfg.RUNTIME_DIR / "preview.json"
+        full = json.loads(cfg.LATEST_REPORT_PATH.read_text("utf8")) if cfg.LATEST_REPORT_PATH.exists() else {}
+        preview = json.loads(preview_path.read_text("utf8")) if preview_path.exists() else {}
+        use_preview = bool(preview.get("partial") and preview.get("generated_at","") > full.get("generated_at",""))
+        latest = preview if use_preview else full
         config = cfg.load_live_config()
-        if (not latest.get("ok") or latest.get("partial") is not False or latest.get("mode") != "web"
-                or snapshot["at"] != latest["generated_at"] or latest.get("scan_errors_count") != 0
+        if use_preview:
+            if (snapshot.get("scoped") is not True or latest.get("project_scoped") is not True
+                    or not latest.get("scan_errors_count") or not latest.get("verified_accounts")
+                    or not latest.get("failed_accounts") or latest.get("owner_inventory_source") != "nodj_roi3_mt_project_page"):
+                return None
+        elif latest.get("partial") is not False or latest.get("scan_errors_count") != 0 or snapshot.get("scoped"):
+            return None
+        if (not latest.get("ok") or latest.get("mode") != "web"
+                or snapshot["at"] != latest["generated_at"]
                 or snapshot["org"] != str(config["ebpId"]) or snapshot["owner"] != config["ownerNoteKeyword"]):
             return None
         entry = next(row for row in snapshot["drafts"] if row["ticket"] == ticket)
         if datetime.fromisoformat(entry["expires_at"]) <= beijing_now():
             return None
         b = entry["bundle"]
+        if use_preview:
+            verified = set(latest["verified_accounts"]) - set(latest["failed_accounts"])
+            blocked = {x["project_id"] for x in latest.get("blocked_projects",[])}
+            allowed = {(str(t["advertiser_id"]),str(t["project_id"])): t
+                       for group in latest["drama_bundles"] if group.get("push_eligible") and group["drama_name"]==b["drama_name"]
+                       for t in group["targets"]}
+            for t in b["targets"]:
+                aid,pid=str(t["advertiser_id"]),str(t["project_id"])
+                if aid not in verified or pid in blocked or allowed.get((aid,pid)) != t:
+                    return None
         if action == "potential_batch_confirm":
             if not project_ids or not material_ids or not overrides or not all(overrides.get(k) for k in ("budget","hours","adjust_material_switch")):
                 return None

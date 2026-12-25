@@ -582,6 +582,10 @@
     </div>
 
     <!-- Panel 1: Pending / Matched -->
+    <details id="projectProblems" hidden style="margin:12px 0;padding:14px 18px;border:1px solid #eac486;border-radius:12px;background:#fff8ed;color:#834505">
+      <summary id="problemCount" style="cursor:pointer"></summary>
+      <div id="problemList" style="max-height:320px;overflow:auto"></div>
+    </details>
     <section class="pr-panel active" id="panel-pending"></section>
 
     <!-- Panel 1.2: Active Raising Tasks -->
@@ -885,9 +889,14 @@
         '请核对巨量授权是否覆盖失败账户。可用请求号向平台查询原因，请勿发送 Token 或 Cookie。'
       ].join('\n');
       const preview=snap.manualScan?.preview;
+      const scoped=snap.manualScan?.projectScoped;
+      const problems=snap.manualScan?.blockedProjects||[];
+      qs('#projectProblems').hidden=!problems.length;
+      qs('#problemCount').textContent='异常项目 '+problems.length+' 个 · 本轮已排除，展开查看原因';
+      qs('#problemList').innerHTML=problems.map(p=>'<div style="padding:8px 0;border-top:1px solid #efdcbf">'+esc(p.drama||'')+' · '+esc(p.project_name||'')+'（'+esc(p.project_id)+'） · '+esc(p.reason)+'</div>').join('');
       qs('#scanNotice').hidden=!notice;
-      qs('#scanNotice').textContent=(snap.manualScan?.progressAt?.slice(11,19)||'')+' '+notice+retry+(preview?' 当前显示只读预览。':sum.lastScanAt?' 当前显示上次完整扫描结果。':' 尚无完整结果，账户数未知。');
-      qs('#lastScanPill').textContent = sum.lastScanAt ? (preview?'只读预览 ':'上次完整扫描 ')+sum.lastScanAt.slice(0,19).replace('T',' ') : '暂无完整扫描';
+      qs('#scanNotice').textContent=(snap.manualScan?.progressAt?.slice(11,19)||'')+' '+notice+retry+(snap.manualScan?.inflight?' 扫描中，下方暂为历史结果。':scoped?' 当前按项目校验。':preview?' 当前显示只读预览。':sum.lastScanAt?' 当前显示上次完整扫描结果。':' 尚无完整结果，账户数未知。');
+      qs('#lastScanPill').textContent = sum.lastScanAt ? (scoped?'按项目校验 ':preview?'只读预览 ':'上次完整扫描 ')+sum.lastScanAt.slice(0,19).replace('T',' ') : '暂无完整扫描';
       qs('#kpiPot').textContent = sum.lastScanAt ? sum.potentialMaterialsCount : '—';
       qs('#kpiAccounts').textContent = sum.lastScanAt ? `全域 ${sum.universalAccounts} 户 · 常规 ${sum.normalAccounts} 户` : '账户数量待获取';
       qs('#kpiPending').textContent = sum.pendingBatchesCount || 0;
@@ -1535,7 +1544,7 @@
         }
         box.innerHTML = `
           <div class="pr-preview-hd">
-            <span>当前无待确认批次，以下 <strong>${bundles.length} 部剧</strong> 仅供查看。${snap.manualScan?.preview ? "请完成全量扫描后再起量。" : "点击「立即扫描」生成符合条件的网页批次。"}</span>
+            <span>当前无待确认批次，以下 <strong>${bundles.length} 部剧</strong> 仅供查看。${snap.manualScan?.projectScoped ? "暂无通过校验且可操作的批次，请核对异常项目及冷却状态。" : snap.manualScan?.preview ? "请完成全量扫描后再起量。" : "点击「立即扫描」生成符合条件的网页批次。"}</span>
             <span class="pr-badge">60 分钟冷却 + 增量复推</span>
           </div>
           <div class="pr-preview-grid">
@@ -2651,7 +2660,7 @@
         if(res.data?.preview)await switchTab('materials');
         else if(res.ok && body.web){
           await switchTab('pending');
-          toast('网页待确认 '+(res.data.result?.web_count||0)+' 批，未发卡、未建单');
+          toast(res.data.message||'网页待确认 '+(res.data.result?.web_count||0)+' 批，未发卡、未建单');
           return;
         }
         toast(res.ok ? res.data?.message||'扫描完成' : res.data?.error||'扫描失败');
@@ -2758,7 +2767,7 @@
         if (sw === 'ON' && hours < 3) {
           return toast('开启放量探索时，调控时长最低 3 小时');
         }
-        if(!confirm('将实际提交 '+pids.length+' 个项目，每项目预算 ¥'+budget+'，时长 '+hours+' 小时。'+(stopOld?'将停止旧任务。':'')+'确认起量？'))return;
+        if(!confirm((snap.manualScan?.projectScoped && ticket.startsWith('web-')?'本轮部分账户采集失败，组织数据仅含成功账户。\n':'')+'将实际提交 '+pids.length+' 个项目，每项目预算 ¥'+budget+'，时长 '+hours+' 小时。'+(stopOld?'将停止旧任务。':'')+'确认起量？'))return;
         btnConfirm.disabled = true;
         btnConfirm.textContent = '提交中…';
         const res = await apiPost('/api/potential-raise/action', {

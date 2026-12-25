@@ -9,6 +9,7 @@
 !/tests/match.py
 !/tests/web_raise_test.py
 !/tests/token_follow_test.py
+!/tests/project_scope_test.py
 !/tests/web-board.mjs
 !/config/potential-raise.example.json
 !/console/potential-raise-board.mjs

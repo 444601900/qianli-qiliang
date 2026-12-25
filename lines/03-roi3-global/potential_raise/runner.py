@@ -209,8 +209,24 @@ def diagnose_reports(errors):
     return list(groups.values())
 
 
+def account_scope(universal, normal, errors):
+    # A failed request is scoped only when it belongs to a known account on that line.
+    lines = {key:{str(a.get("advertiser_id") or "").strip() for a in rows}
+             for key,rows in (("universal",universal),("normal",normal))}
+    failed = {}
+    for e in errors:
+        aid = str(e.get("advertiser_id") or "").strip()
+        line = e.get("line")
+        if not aid or aid not in lines.get(line,set()):
+            return None
+        label = "全域" if line == "universal" else "常规"
+        failed.setdefault(aid,[]).append(label+"报表失败")
+    good = (lines["universal"] | lines["normal"]) - set(failed) - {""}
+    return good,failed
+
+
 def web_drafts(report, config, now):
-    if report["partial"] or report["mode"] != "web":
+    if (report["partial"] and not report.get("project_scoped")) or report["mode"] != "web":
         return []
     expiry = (now + timedelta(minutes=int(config["cardExpireMinutes"]))).isoformat()
     return [dict(ticket="web-"+secrets.token_hex(12), kind="web", status="pending",
@@ -338,6 +354,17 @@ def run_once(
     failed=univ_source=="error" or norm_source=="degraded"
     cached="fallback" in (univ_source+norm_source)
     partial=bool(by_list or failed or cached or scan_errors)
+    blocked = {}
+    scoped = False
+    good, bad = set(), {}
+    if web and scan_errors and not (by_list or failed or cached or skip_active_check):
+        scope = account_scope(univ_accounts,norm_accounts,scan_errors)
+        if scope:
+            good,bad = scope
+            scoped = bool(good)
+            if scoped:
+                # Recompute signals from successful accounts only. Do not persist a partial baseline.
+                raw_rows = [row for row in raw_rows if str(row.get("advertiser_id") or "") in good]
     if by_list:warnings.append("按导入清单读取当天报表，清单可能不含新增账户")
     if cached:warnings.append("部分账户列表来自同组织当日缓存")
     if scan_errors:
@@ -361,6 +388,19 @@ def run_once(
     owner_projects: list[dict[str, Any]] = []
     owner_inventory_source = "none"
     nodj_headers: dict[str, str] | None = None
+    def block(project, why):
+        pid=str(project.get("project_id") or "")
+        blocked[pid]=dict(project_id=pid,project_name=project.get("project_name") or pid,
+                          drama=project.get("origin_name") or "",reason=why)
+
+    def check_project(project):
+        aid=str(project.get("advertiser_id") or "")
+        if scoped and aid not in good:
+            block(project,"、".join(bad.get(aid,[])) or "本轮没有该账户的成功报表")
+            return False
+        return True
+
+    inventory_checks = dict(project_check=check_project, on_problem=block) if web else {}
     if potential:
         stage="投放后台登录检查"
         try:
@@ -377,16 +417,17 @@ def run_once(
                     dramas,
                     nodj_headers,
                     token,
-                    owner_keyword=str(live_cfg["ownerNoteKeyword"]),
+                    owner_keyword=str(live_cfg["ownerNoteKeyword"]), **inventory_checks,
                 )
             except Exception as exc:
                 if auth_cached and is_auth_error(exc):
+                    blocked.clear()
                     nodj_headers, _ = get_cached_nodj_headers(mon, force_refresh=True, now=now)
                     owner_projects = build_owner_inventory_for_dramas(
                         dramas,
                         nodj_headers,
                         token,
-                        owner_keyword=str(live_cfg["ownerNoteKeyword"]),
+                        owner_keyword=str(live_cfg["ownerNoteKeyword"]), **inventory_checks,
                     )
                 else:
                     raise
@@ -394,6 +435,7 @@ def run_once(
 
         except Exception as exc:
             partial=True
+            scoped=False
             detail=reason(exc)
             if isinstance(exc,TypeError):
                 import traceback
@@ -401,6 +443,9 @@ def run_once(
                 detail=f"程序参数错误（{Path(last.filename).name} 第 {last.lineno} 行）"
             warnings.append(stage+"失败："+detail)
             owner_projects=[]
+    if scoped and owner_inventory_source=="none":
+        scoped=False
+    project_index = {str(item["project_id"]):item for item in owner_projects}
     pending = load_pending_batches()
     always_skip_pids, fallback_recent_pids = _collect_in_flight_project_ids(pending, now)
     default_stop_old = should_stop_existing_on_create(
@@ -417,17 +462,19 @@ def run_once(
 
     def _active_materials_checker(aid: str, pid: str, selected_mats: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str], bool]:
         p_str = str(pid or "").strip()
-        active_tasks, src = fetch_active_raise_tasks(
-            aid,
-            p_str,
-            token,
-            nodj_headers=nodj_headers,
-            date_text=date_text,
-            now=now,
-        )
+        try:
+            active_tasks, src = fetch_active_raise_tasks(
+                aid, p_str, token, nodj_headers=nodj_headers, date_text=date_text, now=now,
+            )
+        except Exception:
+            if not web:raise
+            active_tasks,src=[],"error"
+        if web and src == "error":
+            block(project_index[p_str],"在跑任务查询失败")
+            return [], [], True
         if src == "error" and p_str in fallback_recent_pids:
             return [], [], True
-        if not active_tasks:
+        if default_stop_old or not active_tasks:
             return selected_mats, [], False
         kept, skipped_ids, has_all = filter_dedup_materials_for_project(selected_mats, active_tasks, now=now)
         return kept, skipped_ids, bool(has_all or not kept)
@@ -447,7 +494,7 @@ def run_once(
         org_by_drama=org_by_drama,
         top_k=int(live_cfg["orgDramaTopK"]),
         active_task_checker=(None if skip_active_check else _active_checker),
-        active_materials_checker=(None if (skip_active_check or default_stop_old) else _active_materials_checker),
+        active_materials_checker=(None if (skip_active_check or (default_stop_old and not web)) else _active_materials_checker),
         project_quota_map=quota_map,
         locked_skipped_out=locked_skipped,
     )
@@ -486,7 +533,7 @@ def run_once(
             sent_cards.append({"drama": drama, "skipped": push_reason})
 
     if partial:
-        warnings.append("仅供查看，未发起量卡。")
+        warnings.append("仅开放通过校验的网页项目，未发卡。组织数据仅含成功账户。" if scoped else "仅供查看，未发起量卡。")
         eligible_bundles=[]
     if live and confirmed and eligible_bundles:
         progress(f"准备向飞书发送 {len(eligible_bundles)} 部剧的起量卡")
@@ -617,17 +664,22 @@ def run_once(
         "sent_cards": sent_cards,
     }
     report["partial"]=partial
+    report["project_scoped"]=scoped
+    report["blocked_projects"]=list(blocked.values())
+    if scoped:
+        report["verified_accounts"]=sorted(good)
+        report["failed_accounts"]=sorted(bad)
     if partial:
         record("preview.json",report)
     else:
         cfg.LATEST_REPORT_PATH.parent.mkdir(parents=True,exist_ok=True)
         cfg.LATEST_REPORT_PATH.write_text(json.dumps(report,ensure_ascii=False),"utf8")
         ebp_guard.complete()
-        if web:
-            drafts = web_drafts(report, live_cfg, now)
-            record("web-drafts.json", dict(at=report["generated_at"], drafts=drafts,
-                   org=str(live_cfg["ebpId"]), owner=live_cfg["ownerNoteKeyword"]))
-            report["web_count"] = len(drafts)
+    if web and (not partial or scoped):
+        drafts = web_drafts(report, live_cfg, now)
+        record("web-drafts.json", dict(at=report["generated_at"], drafts=drafts, scoped=scoped,
+               org=str(live_cfg["ebpId"]), owner=live_cfg["ownerNoteKeyword"]))
+        report["web_count"] = len(drafts)
     delivered=sum(1 for row in sent_cards if (row.get("send") or {}).get("ok"))
     if refresh_active and not partial:
         progress(f"已成功发送 {delivered} 张卡，正在刷新起量任务")
@@ -677,7 +729,7 @@ def main() -> int:
             "ok", "mode", "generated_at", "health_9223", "warnings",
             "universal_source", "normal_source",
             "universal_accounts_count", "normal_accounts_count",
-            "potential_materials_count", "matched_drama_bundles_count", "sent_cards", "scan_errors_count","partial","web_count",
+            "potential_materials_count", "matched_drama_bundles_count", "sent_cards", "scan_errors_count","partial","web_count","project_scoped",
         )
     }, ensure_ascii=False, indent=2))
     return 0

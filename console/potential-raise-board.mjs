@@ -345,9 +345,16 @@ export async function readPotentialRaiseSnapshot({
     .slice(0, 50);
 
   const web = readJsonSafe(join(rtDir, 'web-drafts.json'), {}) || {};
-  const webRows = !manualScanInflight && !usePreview && !invalid && prior.mode === 'web' && prior.partial === false &&
-    web.at === prior.generated_at && web.org === String(cfg.ebpId) && web.owner === cfg.ownerNoteKeyword && Array.isArray(web.drafts)
-    ? web.drafts.filter(row => Date.parse(row.expires_at) > nowMs && !pendingRaw.batches?.[row.ticket]) : [];
+  const scoped = Boolean(usePreview && latest.project_scoped === true && latest.mode === 'web' && latest.scan_errors_count > 0);
+  const verified = new Set(latest.verified_accounts || []);
+  const failed = new Set(latest.failed_accounts || []);
+  const blocked = new Set((latest.blocked_projects || []).map(p=>String(p.project_id)));
+  const eligible = scoped ? web.scoped === true : !usePreview && !invalid && latest.partial === false && !web.scoped;
+  const webRows = !manualScanInflight && eligible && latest.mode === 'web' &&
+    web.at === latest.generated_at && web.org === String(cfg.ebpId) && web.owner === cfg.ownerNoteKeyword && Array.isArray(web.drafts)
+    ? web.drafts.filter(row => Date.parse(row.expires_at) > nowMs && !pendingRaw.batches?.[row.ticket] &&
+        (!scoped || (row.bundle?.targets?.length && row.bundle.targets.every(t=>verified.has(String(t.advertiser_id)) &&
+          !failed.has(String(t.advertiser_id)) && !blocked.has(String(t.project_id)))))) : [];
   const activePending = webRows.concat(batches.filter((b) => {
     if (b?.kind === 'digest' || b?.kind === 'ended_relaunch') return false;
     if (b?.status !== 'pending' && b?.status !== 'processing') return false;
@@ -415,7 +422,9 @@ export async function readPotentialRaiseSnapshot({
     health9223,
     manualScan: {
       notice: manualScanInflight ? (progress.stage||'准备扫描') : progress.failed ? progress.stage : usePreview ? (preview.warnings||[]).join('；') : limit.message || (invalid ? '上次采集未完成，请重新扫描或按清单读取报表。' : ''),
-      preview:!!usePreview,
+      preview:!!usePreview && !scoped,
+      projectScoped:scoped,
+      blockedProjects:latest.blocked_projects || [],
       failed:!!progress.failed,
       progressAt:progress.at,
       until: Number(limit.until || 0)*1000,
@@ -580,6 +589,8 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
       if(r.timedOut)return {status:504,body:{ok:false,error:'扫描超过 15 分钟。发卡结果未确认，请先核对飞书群和看板记录，不要重复提交。'}};
       if(r.parsed?.limited)return {status:429,body:r.parsed};
       if(r.parsed?.ok===false)return {status:400,body:r.parsed};
+      if(r.ok && r.parsed?.partial && r.parsed?.project_scoped && body.web === true && !body.live && !body.accountList)
+        return {status:200,body:{ok:true,projectScoped:true,message:"已按项目校验，网页待确认 "+Number(r.parsed.web_count||0)+" 批，未发卡、未建单"}};
       if(r.parsed?.partial)return {status:200,body:{ok:true,preview:true,message:(r.parsed.warnings||[]).join('；')}};
       return {
         status: r.ok ? 200 : 500,

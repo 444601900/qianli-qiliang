@@ -346,8 +346,10 @@ def fetch_project_video_materials(
                 attempts=2,
             )
         except Exception:
+            if out:raise RuntimeError("项目素材分页未完成")
             break
         if int(payload.get("code") or 0) != 0:
+            if out:raise RuntimeError("项目素材分页未完成")
             break
         data = payload.get("data") or {}
         vlist = data.get("video_material_list") or []
@@ -449,6 +451,7 @@ def fetch_project_video_materials(
                     elif (target_ids and target_ids.issubset(seen)) or len(rows) < 100:
                         break
                 except Exception:
+                    if out and not need_names:raise RuntimeError("投放项目素材分页未完成")
                     break
     return out
 
@@ -807,6 +810,8 @@ def build_owner_inventory_for_dramas(
     max_workers: int = cfg.API_MAX_WORKERS,
     nodj_post_fn: Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]] | None = None,
     api_get_fn: Callable[..., dict[str, Any]] = oe_api_get,
+    project_check=None,
+    on_problem=None,
 ) -> list[dict[str, Any]]:
     """Query nodj ROI3 global projects by drama name, then fetch bound video materials via OE OpenAPI."""
     raw_projects: list[dict[str, Any]] = []
@@ -815,7 +820,8 @@ def build_owner_inventory_for_dramas(
         for p in fetch_nodj_roi3_projects_by_drama(d, nodj_headers, owner_keyword=owner_keyword, nodj_post_fn=nodj_post_fn):
             if p["project_id"] not in seen_pid:
                 seen_pid.add(p["project_id"])
-                raw_projects.append(p)
+                if project_check is None or project_check(p):
+                    raw_projects.append(p)
     if not raw_projects:
         return []
 
@@ -836,13 +842,19 @@ def build_owner_inventory_for_dramas(
 
     def _hydrate_project(p: dict[str, Any]) -> dict[str, Any] | None:
         aid, pid = p["advertiser_id"], p["project_id"]
-        mats = fetch_project_video_materials(
-            aid, pid, token,
-            api_get_fn=api_get_fn,
-            nodj_headers=nodj_headers,
-            nodj_post_fn=nodj_post_fn,
-        )
+        try:
+            mats = fetch_project_video_materials(
+                aid, pid, token,
+                api_get_fn=api_get_fn,
+                nodj_headers=nodj_headers,
+                nodj_post_fn=nodj_post_fn,
+            )
+        except Exception:
+            if on_problem is None:raise
+            on_problem(p,"项目素材查询失败")
+            return None
         if not mats:
+            if on_problem:on_problem(p,"未读取到可用的项目素材")
             return None
         hydrated = dict(p)
         hydrated["materials"] = mats
@@ -984,6 +996,7 @@ def match_and_group_by_drama(
             kept_mats, active_conflict_ids, skip_whole = active_materials_checker(aid, pid, selected_mats)
             if skip_whole or not kept_mats:
                 continue
+            selected_mats = kept_mats
 
         drama = str(proj.get("origin_name") or "").strip() or extract_drama_name(
             matched_pots[0].get("material_name") or "",

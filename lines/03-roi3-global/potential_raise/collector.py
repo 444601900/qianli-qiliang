@@ -163,6 +163,13 @@ def following_source():
     return bool(_follow_source)
 
 
+def invalid_token_response(code,payload):
+    # An account-specific denial must not disable the same token for other advertisers.
+    if code in (40102,40103):return True
+    message=str(payload.get("message") or payload.get("msg") or "")
+    return code==40105 and bool(re.search(r"token|令牌",message,re.I) and
+        re.search(r"最新|无效|失效|过期|invalid|expired",message,re.I))
+
 def request_token(token):
     if not _follow_source:return token
     from vault import read_follow
@@ -220,8 +227,9 @@ def oe_api_get(
             from vault import read_follow
             if not _rotated and read_follow(_follow_source)[0] != sent:
                 return oe_api_get(path,params,token,attempts=1,timeout=timeout,_rotated=True)
-            _rejected_token = (sent,code)
-            raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
+            if invalid_token_response(code,last_payload):
+                _rejected_token = (sent,code)
+                raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
             raise RuntimeError(f"巨量 access_token 失效（{code}）")
         if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
@@ -276,8 +284,9 @@ def oe_api_post(
 
         code = int(last_payload.get("code") or 0)
         if code in (40102, 40103, 40105) and _follow_source:
-            _rejected_token = (sent,code)
-            raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
+            if invalid_token_response(code,last_payload):
+                _rejected_token = (sent,code)
+                raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
             raise RuntimeError(f"巨量 access_token 失效（{code}）")
         if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
@@ -716,6 +725,8 @@ def fetch_account_materials_gmv(
     )
     if int(payload.get("code") or 0) != 0:
         raise report_error(payload)
+    if "code" not in payload or not isinstance((payload.get("data") or {}).get("rows"),list):
+        raise RuntimeError("账户素材报表缺少 rows")
     out: list[dict[str, Any]] = []
     for row in (payload.get("data") or {}).get("rows") or []:
         dims = row.get("dimensions") or {}
@@ -778,6 +789,8 @@ def fetch_account_materials_normal_cost(
     )
     if int(payload.get("code") or 0) != 0:
         raise report_error(payload)
+    if "code" not in payload or not isinstance((payload.get("data") or {}).get("rows"),list):
+        raise RuntimeError("账户素材报表缺少 rows")
     out: list[dict[str, Any]] = []
     for row in (payload.get("data") or {}).get("rows") or []:
         dims = row.get("dimensions") or {}

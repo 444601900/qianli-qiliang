@@ -53,7 +53,7 @@ def test_follow():
             sent=req.get_header("Access-token")
             hits.append((req.get_method(),sent))
             if sent=="first-test":write("rotated-test")
-            return io.BytesIO(json.dumps({"code":0 if sent=="rotated-test" else 40105}).encode())
+            return io.BytesIO(json.dumps({"code":0 if sent=="rotated-test" else 40105,"message":"Access Token 无效"}).encode())
         with patch.object(c.urllib.request,"urlopen",mock),patch.object(c,"_throttle"):
             assert c.oe_api_get("/test",{},"first-test")["code"]==0
             assert hits==[("GET","first-test"),("GET","rotated-test")]
