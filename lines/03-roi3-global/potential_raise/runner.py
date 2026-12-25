@@ -221,6 +221,8 @@ def web_drafts(report, config, now):
 
 def reason(err):
     s=str(err)
+    if type(err).__name__=="SourceError":return "外部文件不可用，请检查第 02 步授权状态与原看板续期"
+    if "外部 Token 未更新" in s:return "外部 Token 未更新，已跳过请求，请检查原看板续期"
     if "40102" in s or "40103" in s:return "Token 已失效，请重新授权"
     codes=re.findall(r"(?:code=|HTTP |错误码[:： ]*)([0-9]{3,7})",s)
     if codes:return "接口返回 "+codes[0]

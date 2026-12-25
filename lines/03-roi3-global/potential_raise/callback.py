@@ -949,6 +949,14 @@ def _run_batch_create(
     try:
         oe_token = str(collector.read_primary_access_token() or "").strip()
     except Exception:
+        if collector.following_source():
+            error = "外部授权文件异常或已过期，请检查 DramaRunOnly 续期后再提交"
+            with _BATCH_LOCK:
+                pending = load_pending_batches(path)
+                if ticket in pending.get("batches", {}):
+                    pending["batches"][ticket].update(status="failed", error=error)
+                    save_pending_batches(pending, path)
+            return {"ok": False, "error": error}
         oe_token = ""
 
     headers: dict[str, str] = {}

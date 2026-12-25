@@ -59,8 +59,179 @@ def profile_env(v, create=False):
         raise ValueError(f'飞书配置未建立（退出码 {r.returncode}），请检查应用信息和本机凭据存储')
     return env,True
 
+class SourceError(RuntimeError):
+    pass
+
+def dashboard_roots():
+    home=Path.home()
+    roots=[home/name for name in ("Desktop","Documents","Downloads")]
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            for name in ("Desktop","Personal","{374DE290-123F-4565-9164-39C4925E467B}"):
+                try:roots.append(Path(os.path.expandvars(winreg.QueryValueEx(k,name)[0])))
+                except OSError:pass
+    except (ImportError,OSError):pass
+    return roots
+
+def choose_dashboard_root():
+    # A local Windows folder picker. No request-supplied path is evaluated.
+    script = """
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Windows.Forms
+$d=New-Object System.Windows.Forms.FolderBrowserDialog
+$d.ShowNewFolderButton=$false
+$d.Description='Select DramaRunOnly or its parent folder'
+if ($d.ShowDialog() -eq 'OK') { [Console]::Write($d.SelectedPath) }
+$d.Dispose()
+"""
+    exe=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    try:
+        r=subprocess.run([str(exe),"-NoProfile","-STA","-NonInteractive","-Command",script],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=95,creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+        return r.stdout.decode("utf8").strip()
+    except (OSError,ValueError,subprocess.SubprocessError):
+        raise SourceError("文件夹选择未完成，请重试或手动填写路径") from None
+
+def find_dashboards(roots,limit=3500,seconds=5):
+    """Identify dashboard installations by both scripts. Read file metadata only."""
+    import time, stat
+    from collections import deque
+    from datetime import datetime,timezone,timedelta
+    deadline=time.monotonic()+seconds
+    def regular(p,directory):
+        try:
+            st=p.lstat()
+            return (not getattr(st,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    and (stat.S_ISDIR if directory else stat.S_ISREG)(st.st_mode))
+        except OSError:return False
+    queue=deque()
+    for root in roots:
+        if (len(root.drive)==2 and root.is_absolute() and root.parent!=root
+                and c.windll.kernel32.GetDriveTypeW(str(root.anchor)) in (2,3)
+                and regular(root,True)):
+            queue.append((root,0))
+    seen=set()
+    found={}
+    skipped={".git","node_modules","__pycache__","venv",".venv","appdata","$recycle.bin","windows","program files","program files (x86)"}
+    while queue and len(seen)<limit and time.monotonic()<deadline:
+        base,depth=queue.popleft()
+        if base in seen:continue
+        seen.add(base)
+        try:
+            if base.name.lower().startswith("dramarunonly") or depth==0:
+                folders=[base/"run",base/"local",base/"local"/"state"]
+                target=folders[2]/"oe_token.json"
+                if (all(regular(f,True) for f in folders) and
+                    all(regular(f,False) for f in (folders[0]/"oe_token.py",folders[1]/"run_dashboard.mjs",target))):
+                    info=target.stat()
+                    if 0<info.st_size<=4194304:
+                        found[target]=info.st_mtime
+                    continue
+            if depth>=5:continue
+            with os.scandir(base) as entries:
+                for item in entries:
+                    if time.monotonic()>=deadline:return dashboard_results(found,True)
+                    if item.name.casefold() in skipped or not item.is_dir(follow_symlinks=False):continue
+                    child=Path(item.path)
+                    if regular(child,True):
+                        if child.name.lower().startswith("dramarunonly"):queue.appendleft((child,depth+1))
+                        else:queue.append((child,depth+1))
+        except OSError:continue
+    return dashboard_results(found,bool(queue))
+
+def dashboard_results(found,limited):
+    from datetime import datetime,timezone,timedelta
+    zone=timezone(timedelta(hours=8))
+    rows=[dict(path=str(f),updated=datetime.fromtimestamp(stamp,zone).strftime("%Y-%m-%d %H:%M:%S"))
+          for f,stamp in sorted(found.items(),key=lambda pair:pair[1],reverse=True)]
+    return dict(candidates=rows,limited=limited)
+
+def source_path(value):
+    import re
+    raw=str(value).strip().strip('"')
+    src=Path(raw)
+    if (not re.match(r"^[a-zA-Z]:[\\/]",raw) or ".." in src.parts or ":" in raw[2:]
+            or [p.lower() for p in src.parts[-3:]]!=["local","state","oe_token.json"]):
+        raise SourceError("请选择本机 DramaRunOnly 下的 local\\state\\oe_token.json，不能使用导出副本")
+    return src
+
+def expiry(value):
+    from datetime import datetime, timezone, timedelta
+    if value is None or value=="":return None
+    try:
+        if str(value).replace(".","",1).isdigit():
+            n=float(value)
+            return datetime.fromtimestamp(n/1000 if n>=10**12 else n,timezone.utc)
+        dt=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone(timedelta(hours=8)))
+    except (ValueError,OverflowError,OSError):
+        raise SourceError("无法识别 expires_at 时间格式，请核对原看板文件") from None
+
+def read_follow(value):
+    import time,re
+    from datetime import datetime, timezone, timedelta
+    src=source_path(value)
+    for attempt in range(3):
+        try:
+            with src.open("rb") as stream:
+                changed=os.fstat(stream.fileno()).st_mtime
+                buf=stream.read(4194305)
+            if len(buf)>4194304:raise SourceError("授权文件超过 4 MB，请确认选择正确")
+            record=json.loads(buf.decode("utf-8-sig"))
+            if not isinstance(record,dict):raise ValueError()
+            token=record.get("access_token") or record.get("accessToken")
+            if not isinstance(token,str) or not re.fullmatch(r"[!-~]{1,4096}",token.strip()):
+                raise SourceError("文件缺少有效的 Access Token，请检查 DramaRunOnly 看板")
+            if record.get("accessToken") and str(record["accessToken"]).strip()!=token.strip():
+                raise SourceError("文件内两个 Access Token 字段不一致，请核对原看板")
+            end=expiry(record.get("expires_at"))
+            zone=timezone(timedelta(hours=8))
+            updated=datetime.fromtimestamp(changed,zone).strftime("%Y-%m-%d %H:%M:%S")
+            until=end.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S") if end else "文件未提供"
+            desc=f"文件更新 {updated} · 到期 {until}（北京时间）"
+            if end and end.timestamp()<=time.time():
+                raise SourceError("Access Token 已过期，请打开 DramaRunOnly 看板并确认配额同步续期。"+desc)
+            return token.strip(),desc
+        except SourceError:raise
+        except (ValueError,OSError,OverflowError):
+            if attempt==2:raise SourceError("授权文件不可读或 JSON 格式异常，请检查路径、权限及原看板状态") from None
+            time.sleep(0.1)
+
+def source_info(v):
+    src=v.get("oeFollow")
+    meta=dict(following=bool(src),oeFollow=src or "",token=bool(v.get("accessToken")),sourceNote="")
+    if src:
+        try:
+            _,meta["sourceNote"]=read_follow(src)
+            meta["token"]=True
+        except SourceError as e:
+            meta.update(token=False,sourceNote=str(e))
+    return meta
+
+def set_source(v,op,data):
+    if op=="followToken":
+        src=source_path(data.get("oeFollow",""))
+        _,note=read_follow(src)
+        v["oeFollow"]=str(src)
+        message="已启用只读跟随，请点击验证巨量 Token。"+note
+    else:
+        v.pop("oeFollow",None)
+        message="已切回手动授权，请核对原有 Token 后再扫描"
+    save(v)
+    return {"message":message}
+
 def run():
-    op=sys.argv[1];v=load()
+    op=sys.argv[1]
+    if op=="findDashboards":return find_dashboards(dashboard_roots())
+    if op=="pickDashboard":
+        folder=choose_dashboard_root()
+        if not folder:return dict(cancelled=True)
+        return find_dashboards([Path(folder)])
+    v=load()
+    if op in ('followToken','manualToken'):return set_source(v,op,json.load(sys.stdin))
+    if op=='exchange' and v.get('oeFollow'):raise SourceError("跟随模式不允许兑换授权，请先切回手动模式")
     if op=='exchange':
         import requests
         x=json.load(sys.stdin)
@@ -72,6 +243,7 @@ def run():
         return {'message':'已换取并加密保存 Access Token，请继续验证。未保存应用密钥和刷新令牌。'}
     if op=='save':
         data=json.load(sys.stdin)
+        if data.get('accessToken') and v.get('oeFollow'):raise SourceError("跟随模式不允许覆盖 Token，请先切回手动模式")
         if data.get('appId') and data['appId']!=v.get('appId') and not data.get('appSecret'):raise ValueError('新应用须填写密钥')
         for k in ['accessToken','appId','appSecret','operator']:
             if data.get(k):v[k]=data[k].strip()
@@ -81,7 +253,9 @@ def run():
         tenant();return {'message':'飞书应用验证通过，群权限需另行验证'}
     if op=='testToken':
         from potential_raise.collector import oe_api_get
-        p=oe_api_get('/open_api/2/user/info/',{},v['accessToken'],attempts=1)
+        from potential_raise.collector import read_primary_access_token
+        if v.get("oeFollow"):read_follow(v["oeFollow"])
+        p=oe_api_get('/open_api/2/user/info/',{},read_primary_access_token(),attempts=1)
         if p.get('code')!=0:raise ValueError()
         return {'message':'巨量用户信息读取成功，账户范围与起量权限需另行验证'}
     if op=='testNodj':
@@ -93,9 +267,11 @@ def run():
         env,created=profile_env(v,op=='profile')
         return {'message':('已新建' if created else '已复用')+'当前应用的专用配置。个人身份请登录多维表格，机器人可直接到看板配置。',
                 'configDir':env.get('LARKSUITE_CLI_CONFIG_DIR','')}
-    return {'token':bool(v.get('accessToken')),'appId':v.get('appId',''),'operator':v.get('operator',''),'secret':bool(v.get('appSecret'))}
+    return {**source_info(v),'appId':v.get('appId',''),'operator':v.get('operator',''),'secret':bool(v.get('appSecret'))}
 if __name__=='__main__':
     try:print(json.dumps(dict(ok=True,**run())))
+    except SourceError as exc:
+        print(json.dumps({'ok':False,'error':str(exc)}))
     except Exception as exc:
         if sys.argv[1] in ('profile','profileLogin'):
             error='无法读取本机飞书配置，请检查已保存的应用信息'

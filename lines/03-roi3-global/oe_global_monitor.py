@@ -242,8 +242,8 @@ def internal_post(
 
 
 def primary_access_token() -> str:
-    token = json.loads((ROOT / "state" / "tokens" / "primary.json").read_text(encoding="utf-8"))
-    return str(token.get("accessToken") or "")
+    from potential_raise.collector import read_primary_access_token
+    return read_primary_access_token()
 
 
 def bad_materials_path() -> Path:

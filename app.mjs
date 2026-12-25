@@ -189,7 +189,9 @@ async function execute(path,b){
  busy=path
  try{
   if(path!=='config'&&!path.startsWith('bitable/')&&!path.startsWith('archive/')&&b.action!=='cancel'){
-   if(!cfg().ownerNoteKeyword||!cfg().ebpId||!(await vault('info')).token)fail('请在登录引导保存组织、负责人和巨量 Token')
+   const auth=await vault('info')
+   if(auth.following&&!auth.token)fail(auth.sourceNote)
+   if(!cfg().ownerNoteKeyword||!cfg().ebpId||!auth.token)fail('请在登录引导保存组织、负责人和巨量 Token')
   }
   if((path==='scan'&&b.live||path==='manual/dispatch'&&(b.dispatchMode||'card')==='card')&&link!=='已连接')fail('请先启动飞书卡片监听，确认已连接')
   if(path==='config'){
@@ -242,6 +244,12 @@ async function setup(b){
    }catch{}
   }
   return {...v,recovered,detectedId:ids.size===1?[...ids][0]:'',ebpId:c.ebpId,ownerNoteKeyword:c.ownerNoteKeyword,cardReceiveId:c.cardReceiveId,link,job,cli,busy,browser:browser?.split('\\').pop()||'未检测到',oe:oe.some(p=>p.url?.startsWith('https://business.oceanengine.com/ebp/')),nodj:nd.some(p=>p.url?.startsWith('https://nodj.youmanvideo.com/'))}
+ }
+ if(a==='findDashboards'||a==='pickDashboard')return vault(a)
+ if(a==='followToken'||a==='manualToken'){
+  if(ws||timer||busy||starting||cliBusy)fail('切换授权来源前请先停止监听和定时扫描，等待当前操作完成')
+  if(a==='followToken'&&(typeof b.oeFollow!=='string'||!b.oeFollow||b.oeFollow.length>1024))fail('请填写 DramaRunOnly 正在更新的授权文件完整路径')
+  return vault(a,{oeFollow:b.oeFollow})
  }
  if(a==='exchange'){
   if(ws||timer||busy)fail('请先停止监听及定时扫描')

@@ -8,16 +8,23 @@
 <nav><button data-op="save" class="primary">保存配置</button><button data-op="oe">登录巨量工作台</button><button data-op="nodj">登录投放后台</button><button data-op="testNodj">检查投放登录</button></nav>
 <p>在专用窗口完成巨量登录和 nodj 飞书扫码。保持两个窗口打开，可最小化。页面已打开不代表数据权限已验证。</p><output id="pages"></output><p id="notice" class="warn" hidden></p></section>
 <section><h2><strong>02</strong>巨量 API 授权　<output id="tk"></output></h2>
-<p>已有 Access Token 可以直接保存，或导入授权工具导出的 JSON。仅提取 accessToken 或 access_token。不要在这里填网页 Cookie、刷新令牌或飞书凭据。</p>
+<nav><button id="findDashboards" type="button">自动查找原看板</button><button id="pickDashboard" type="button">选择文件夹查找</button></nav>
+<p id="findNote" role="status">查找桌面、文档、下载目录中的 DramaRunOnly。查找只读取文件位置与更新时间。</p>
+<div id="foundDashboards" style="display:grid;gap:8px;margin-bottom:12px"></div>
+<label>跟随本机 DramaRunOnly 授权文件<input id="oeFollow" autocomplete="off" placeholder="粘贴完整路径，结尾为 DramaRunOnly\local\state\oe_token.json"></label>
+<p>原看板负责续期，请保持运行。这里只读最新 Access Token，不改文件、不发起续期。请勿选择导出副本。切换前先停止监听和定时扫描。</p>
+<nav><button class="primary" data-op="followToken">启用文件跟随</button><button id="manualToken" data-op="manualToken" hidden>切回手动授权</button><button data-op="testToken">验证巨量 Token</button><button data-op="info">刷新状态</button></nav>
+<p id="sourceNote" role="status" style="overflow-wrap:anywhere"></p>
+<div id="manualAuth"><p>已有 Access Token 可以直接保存，或导入授权工具导出的 JSON。仅提取 accessToken 或 access_token。不要在这里填网页 Cookie、刷新令牌或飞书凭据。</p>
 <div class="row"><label>Access Token<input id="accessToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token"></label><label>从本机文件导入<input id="jsonFile" type="file" accept=".json"></label></div>
-<nav><button class="primary" data-op="save">保存配置</button><button data-op="testToken">验证巨量 Token</button></nav>
+<nav><button class="primary" data-op="save">保存配置</button></nav>
 <details><summary>还没有 Token？按授权码获取</summary>
 <ol><li>打开 <a target="_blank" rel="noopener" href="https://open.oceanengine.com/">巨量引擎商业开放平台</a>，登录开发者账号，在应用管理中选择已获批的独立应用。确认覆盖目标广告主，已申请报表、项目素材、起量任务所需权限。</li>
 <li>在应用的 OAuth2.0 授权设置中核对回调地址，使用该应用生成的授权链接。让有权限的管理员选择目标账户并同意授权。</li>
 <li>从已登记的回调页面获取一次性 auth_code。若回调服务已消费授权码，直接导入该服务签发的 Access Token。不要重复兑换。</li>
 <li>填写下方三项并兑换。程序仅向巨量官方接口提交，成功后替换本地 Token。不会自动刷新，失效时重新授权。<a href="https://github.com/oceanengine/ad_open_sdk_go/blob/master/examples/oauth2_access_token_example.go" target="_blank" rel="noopener">官方接口示例</a></li></ol>
 <p class="warn">请使用独立应用或已获授权的 Token，避免影响生产机器的授权。不确定应用归属时请联系管理员。</p>
-<div class="row"><label>巨量 App ID<input id="oeApp"></label><label>巨量 Secret<input id="oeSecret" type="password" autocomplete="new-password"></label><label>一次性 auth_code<input id="code" type="password" autocomplete="off"></label></div><button data-op="exchange">兑换并保存 Token</button></details></section>
+<div class="row"><label>巨量 App ID<input id="oeApp"></label><label>巨量 Secret<input id="oeSecret" type="password" autocomplete="new-password"></label><label>一次性 auth_code<input id="code" type="password" autocomplete="off"></label></div><button data-op="exchange">兑换并保存 Token</button></details></div></section>
 <section><h2><strong>03</strong>飞书机器人与卡片回调　<output id="bot"></output></h2>
 <p>在 <a href="https://open.feishu.cn/app" target="_blank" rel="noopener">飞书开放平台</a> 创建专用企业自建应用，添加机器人，开通发送与更新消息权限，发布应用并拉入接收群。使用该应用下的群 ID 和确认人 Open ID，可通过开发者后台的 API 调试台查询。</p>
 <div class="row"><label>飞书 App ID<input id="appId" placeholder="cli_…"></label><label>飞书 App Secret<input id="appSecret" type="password" autocomplete="new-password" placeholder="留空保留已保存的密钥"></label></div>
@@ -49,6 +56,38 @@ async function call(op,keys=[]){
  if(!v.ok)throw Error(v.error||'操作未成功')
  return v
 }
+let finding=false
+async function findDashboards(pick=false){
+ if(finding)return
+ const input=$('oeFollow'),note=$('findNote'),box=$('foundDashboards'),before=input.value
+ finding=true
+ $('findDashboards').disabled=$('pickDashboard').disabled=true
+ note.textContent=pick?'请在 Windows 窗口选择原看板目录或它的上级文件夹。':'正在查找本机 DramaRunOnly 安装目录…'
+ try{
+  const v=await call(pick?'pickDashboard':'findDashboards')
+  if(v.cancelled){note.textContent='已取消，当前授权未改变。';return}
+  box.replaceChildren()
+  const rows=v.candidates||[]
+  const limited=v.limited?'部分目录未查完，可选择更具体的文件夹重查。':''
+  const choose=r=>{
+   input.value=r.path
+   note.textContent='已填入候选路径，文件更新于 '+r.updated+'（北京时间）。请核对后点击「启用文件跟随」。'
+  }
+  if(!rows.length){note.textContent=limited+'未找到包含续期和调度脚本的原看板。请选择文件夹查找，或手动填写路径。';return}
+  if(rows.length===1&&!v.limited&&!input.value&&!before){choose(rows[0]);return}
+  note.textContent=limited+'找到 '+rows.length+' 份候选，按文件更新时间排序。请选正在运行的原看板，副本也可能有完整目录。'
+  for(const r of rows){
+   const btn=document.createElement('button')
+   btn.type='button';btn.style.cssText='text-align:left;white-space:normal;overflow-wrap:anywhere'
+   btn.textContent='选择 · '+r.updated+'（北京时间）  '+r.path
+   btn.onclick=()=>choose(r)
+   box.append(btn)
+  }
+ }catch(e){note.textContent='查找未完成，'+e.message+'。可手动填写路径。'}
+ finally{finding=false;$('findDashboards').disabled=$('pickDashboard').disabled=false}
+}
+$('findDashboards').onclick=()=>findDashboards()
+$('pickDashboard').onclick=()=>findDashboards(true)
 async function refresh(first=false){
  const v=await call('info')
  if(first)for(const k of fields)if(v[k])$(k).value=v[k]
@@ -57,7 +96,17 @@ async function refresh(first=false){
  $('notice').textContent=notice;$('notice').hidden=!notice
  $('status').textContent='浏览器 '+v.browser+'　·　'+(v.busy||'本机服务运行中')
  $('pages').textContent='巨量 19223 '+(v.oe?'已打开工作台':'未检测到工作台')+'　·　投放 19222 '+(v.nodj?'页面已打开':'未检测到页面')
- $('tk').textContent=v.token?'已保存':'未配置';$('bot').textContent=v.secret?'密钥已保存':'未配置'
+ if(first||!$('oeFollow').value)$('oeFollow').value=v.oeFollow||''
+ if(first&&!v.following&&!v.token)void findDashboards()
+ if(v.following){
+  $('foundDashboards').replaceChildren()
+  $('findNote').textContent='已绑定原看板。重新查找不会自动切换授权。'
+ }
+ $('manualAuth').hidden=!!v.following
+ $('manualToken').hidden=!v.following
+ $('sourceNote').textContent=v.following?('当前来源 '+v.oeFollow+' · '+v.sourceNote):'当前为手动授权。上方路径只有点击启用后才会生效。'
+ $('sourceNote').style.color=v.following&&!v.token?'#a32313':''
+ $('tk').textContent=v.following?(v.token?'文件可读 · 跟随中':'跟随异常'):(v.token?'手动 · 已保存':'未配置');$('bot').textContent=v.secret?'密钥已保存':'未配置'
  for(const k of ['cli','job'])$(k).textContent=v[k];$('ws').textContent='卡片监听 · '+v.link
 }
 $('jsonFile').onchange=async e=>{try{const f=e.target.files[0];if(f.size>1048576)throw Error();let v=JSON.parse((await f.text()).replace(/^\uFEFF/,''));v=v.data||v;const t=v.accessToken||v.access_token;if(typeof t!=='string'||!t)throw Error();$('accessToken').value=t;say('已读取 Token，点击保存配置后生效')}catch{say('无法读取，请检查 JSON 中的 accessToken 或 access_token',true)}e.target.value=''}
@@ -131,6 +180,14 @@ document.onclick=async e=>{
  const op=b.dataset.op;if(warnings[op]&&!confirm(warnings[op]))return
  b.disabled=true;say('正在处理，请稍候…')
  try{
+ if(op==='followToken'||op==='manualToken'){
+  if(!confirm(op==='followToken'?'使用指定文件作为巨量授权来源？文件异常时将停止使用巨量 Token，不回退到旧副本。':'停用文件跟随并恢复本机手动配置？请重新验证授权。')){say('已取消');return}
+  const v=await call(op,op==='followToken'?['oeFollow']:[])
+  for(const k of ['oeSecret','code','accessToken','oeApp'])$(k).value=''
+  await refresh()
+  say(v.message)
+  return
+ }
  if(op==='push'){
   posting=true
   try{

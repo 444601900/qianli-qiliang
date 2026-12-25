@@ -142,14 +142,34 @@ def extract_drama_name(material_name: str, fallback: str = "", project_name: str
     return "未知剧目"
 
 
+_follow_source = None
+_rejected_token = None
+
 def read_primary_access_token(token_path: Path | None = None) -> str:
-    path = token_path or cfg.PRIMARY_TOKEN_PATH
-    from vault import load
-    data = load() if token_path is None else json.loads(path.read_text(encoding="utf-8"))
-    token = str(data.get("accessToken") or "").strip()
+    global _follow_source
+    from vault import load, read_follow
+    data = load() if token_path is None else json.loads(token_path.read_text(encoding="utf-8-sig"))
+    if token_path is None:
+        _follow_source = data.get("oeFollow")
+        if _follow_source:
+            return read_follow(_follow_source)[0]
+    token = str(data.get("accessToken") or data.get("access_token") or "").strip()
     if not token:
-        raise RuntimeError(f"巨量只读 access_token 为空: {path}")
+        raise RuntimeError("巨量 Access Token 为空，请在第 02 步配置授权")
     return token
+
+
+def following_source():
+    return bool(_follow_source)
+
+
+def request_token(token):
+    if not _follow_source:return token
+    from vault import read_follow
+    current = read_follow(_follow_source)[0]
+    if _rejected_token and current == _rejected_token[0]:
+        raise RuntimeError(f"外部 Token 未更新，暂停请求 code={_rejected_token[1]}，请检查原看板续期")
+    return current
 
 
 def _throttle(min_interval: float = cfg.API_MIN_INTERVAL_SEC) -> None:
@@ -170,13 +190,17 @@ def oe_api_get(
     attempts: int = 3,
     timeout: float = 25.0,
     retry_base_delay: float = 3.0,
+    _rotated: bool = False,
 ) -> dict[str, Any]:
     """Read-only Ocean Engine OpenAPI GET with rate-limit throttling and transient backoff."""
+    global _rejected_token
     url = "https://api.oceanengine.com" + path + "?" + urllib.parse.urlencode(params)
     last_payload: dict[str, Any] = {}
     for attempt in range(max(1, attempts)):
+        if _follow_source and _rejected_token:request_token(token)
         _throttle()
-        req = urllib.request.Request(url, headers={"Access-Token": token})
+        sent = request_token(token)
+        req = urllib.request.Request(url, headers={"Access-Token": sent})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 last_payload = json.loads(resp.read().decode("utf-8"))
@@ -192,8 +216,14 @@ def oe_api_get(
             raise RuntimeError(f"巨量接口请求异常 {path}: {exc}") from exc
 
         code = int(last_payload.get("code") or 0)
+        if code in (40102, 40103, 40105) and _follow_source:
+            from vault import read_follow
+            if not _rotated and read_follow(_follow_source)[0] != sent:
+                return oe_api_get(path,params,token,attempts=1,timeout=timeout,_rotated=True)
+            _rejected_token = (sent,code)
+            raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
-            raise RuntimeError(f"巨量 access_token 失效（{code}）：{last_payload.get('message')}")
+            raise RuntimeError(f"巨量 access_token 失效（{code}）")
         if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
             time.sleep(max(0.1, float(retry_base_delay)) * (attempt + 1))
             continue
@@ -211,15 +241,18 @@ def oe_api_post(
     retry_base_delay: float = 3.0,
 ) -> dict[str, Any]:
     """Ocean Engine OpenAPI POST with rate-limit throttling and transient backoff."""
+    global _rejected_token
     url = "https://api.oceanengine.com" + path
     payload_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
     last_payload: dict[str, Any] = {}
     for attempt in range(max(1, attempts)):
+        if _follow_source and _rejected_token:request_token(token)
         _throttle()
+        sent = request_token(token)
         req = urllib.request.Request(
             url,
             data=payload_bytes,
-            headers={"Access-Token": token, "Content-Type": "application/json"},
+            headers={"Access-Token": sent, "Content-Type": "application/json"},
             method="POST",
         )
         try:
@@ -242,8 +275,11 @@ def oe_api_post(
             raise RuntimeError(f"巨量接口请求异常 {path}: {exc}") from exc
 
         code = int(last_payload.get("code") or 0)
+        if code in (40102, 40103, 40105) and _follow_source:
+            _rejected_token = (sent,code)
+            raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
-            raise RuntimeError(f"巨量 access_token 失效（{code}）：{last_payload.get('message')}")
+            raise RuntimeError(f"巨量 access_token 失效（{code}）")
         if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
             time.sleep(max(0.1, float(retry_base_delay)) * (attempt + 1))
             continue
