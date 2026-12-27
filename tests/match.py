@@ -93,3 +93,42 @@ card=cards.build_drama_batch_card({'drama_name':'冲突测试剧','potential_mat
 card_str=json.dumps(card,ensure_ascii=False)
 assert '已有1条素材在跑' in card_str and '新起1/在跑1' in card_str
 print('PASS RC9.4 active conflict, materials_type, range pruning, short cache, cooldown, card badge')
+
+# RC9.5 checks: single-drama Feishu card project checkers and partial project selection callback
+from potential_raise import callback as pr_cb
+proj_bundle={
+ 'drama_name':'项目勾选测试剧',
+ 'potential_materials':[
+  {'material_id':'M1','material_name':'素材1','org_cost_today':2500,'gmv_1h_delta':500},
+  {'material_id':'M2','material_name':'素材2','org_cost_today':1800,'gmv_1h_delta':300},
+ ],
+ 'targets':[
+  {'project_id':'P1','project_name':'测试#1#A-1_项目勾选测试剧_黑子漫剧社#20261227','advertiser_id':'A1','aweme_name':'黑子漫剧社','is_strong_subject':True,'project_cost_today':0,'materials':[{'material_id':'M1'},{'material_id':'M2'}]},
+  {'project_id':'P2','project_name':'测试#2#A-2_项目勾选测试剧_御姐漫剧屋#20261227','advertiser_id':'A2','aweme_name':'御姐漫剧屋','project_cost_today':600,'active_conflict_material_ids':['M1'],'materials':[{'material_id':'M1'},{'material_id':'M2'}]},
+  {'project_id':'P3','project_name':'测试#3#A-3_项目勾选测试剧_瓜瓜漫剧社#20261227','advertiser_id':'A3','aweme_name':'瓜瓜漫剧社','project_cost_today':350,'materials':[{'material_id':'M1'},{'material_id':'M2'}]},
+ ],
+}
+pcard=cards.build_drama_batch_card(proj_bundle,'tk_proj_chk',exp,cfg.DEFAULTS)
+pform=next(e for e in pcard['body']['elements'] if e.get('tag')=='form')
+pcheckers={e['name']:e for e in pform['elements'] if e.get('tag')=='checker' and str(e.get('name') or '').startswith('p_')}
+assert set(pcheckers.keys())=={'p_P1','p_P2','p_P3'}
+assert pcheckers['p_P1']['checked'] is True
+assert pcheckers['p_P2']['checked'] is False and '新起1/在跑1' in pcheckers['p_P2']['text']['content']
+assert pcheckers['p_P3']['checked'] is True and '耗¥350' in pcheckers['p_P3']['text']['content']
+assert '确认起量（已勾选项目）' in json.dumps(pcard,ensure_ascii=False)
+with tempfile.TemporaryDirectory() as td_p:
+ pfile=Path(td_p)/'pending.json'
+ def _seed_p(tk):
+  data=pr_cb.load_pending_batches(pfile)
+  data.setdefault('batches',{})[tk]={'ticket':tk,'status':'pending','drama_name':'项目勾选测试剧','bundles':[proj_bundle],'bundle':proj_bundle,'expires_at':exp.isoformat()}
+  pr_cb.save_pending_batches(data,pfile)
+ _seed_p('tk_none')
+ r_none=pr_cb.handle_potential_batch_action({'token':'t','message_id':'m','form_value':{'p_P1':False,'p_P2':False,'p_P3':False}},{'action':'potential_batch_confirm','ticket':'tk_none'},sync_mode=True,source='feishu',path=pfile,spawn_worker=False)
+ assert (not r_none['ok']) and '请至少勾选 1 个项目' in r_none['error'] and pr_cb.load_pending_batches(pfile)['batches']['tk_none']['status']=='pending'
+ _seed_p('tk_two')
+ r_two=pr_cb.handle_potential_batch_action({'token':'t','message_id':'m','form_value':{'p_P1':True,'p_P2':False,'p_P3':True,'raise_preset':'exp_1000_6'}},{'action':'potential_batch_confirm','ticket':'tk_two'},sync_mode=True,source='feishu',path=pfile,spawn_worker=False)
+ assert r_two['ok'] and pr_cb.load_pending_batches(pfile)['batches']['tk_two']['selected_project_ids']==['P1','P3'] and '2 个项目' in json.dumps(r_two['card'],ensure_ascii=False)
+ _seed_p('tk_leg')
+ r_leg=pr_cb.handle_potential_batch_action({'token':'t','message_id':'m','form_value':{'raise_preset':'exp_1000_6'}},{'action':'potential_batch_confirm','ticket':'tk_leg'},sync_mode=True,source='feishu',path=pfile,spawn_worker=False)
+ assert r_leg['ok'] and pr_cb.load_pending_batches(pfile)['batches']['tk_leg']['selected_project_ids']==[] and '3 个项目' in json.dumps(r_leg['card'],ensure_ascii=False)
+print('PASS RC9.5 single-drama Feishu card project checkers and partial project selection')

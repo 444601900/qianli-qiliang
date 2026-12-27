@@ -419,7 +419,57 @@ def build_drama_batch_card(bundle: dict[str, Any], ticket: str, expires_at: date
 
     body_top_elements.append({"tag": "hr"})
 
+    proj_checker_elements: list[dict[str, Any]] = []
+    if len(targets) > 1:
+        proj_hdr = f"**勾选要起量的项目** <font color='grey'>（共 {len(targets)} 个；默认勾选无冲突项目，取消勾选将跳过）</font>"
+        if len(targets) > 10:
+            proj_hdr += " <font color='grey'>展示前 10 个供勾选</font>"
+        proj_checker_elements.append({
+            "tag": "markdown",
+            "margin": "0px 0px 4px 0px",
+            "content": proj_hdr,
+        })
+        for t in targets[:10]:
+            pid = str(t.get("project_id") or "").strip()
+            if not pid:
+                continue
+            mats = t.get("materials") or []
+            p_cost = float(t.get("project_cost_today") or 0)
+            aweme = _extract_aweme_short(t)
+            del_cnt = int(t.get("delete_count_7d") or 0)
+            conflict_ids = {str(x) for x in (t.get("active_conflict_material_ids") or []) if x}
+            conf_cnt = sum(1 for m in mats if str(m.get("material_id") or "") in conflict_ids)
+            new_cnt = max(0, len(mats) - conf_cnt)
+            has_all_active = bool(t.get("active_all_materials"))
+            default_checked = (del_cnt < 4) and (not has_all_active) and (conf_cnt == 0)
+            strong_mark = " <font color='green'>★</font>" if t.get("is_strong_subject") else ""
+            if del_cnt >= 4:
+                status_md = "<font color='red'>🔒已锁死(4/4)</font>"
+            elif has_all_active:
+                status_md = "<font color='orange'>全量在跑</font>"
+            elif conf_cnt > 0 and new_cnt == 0:
+                status_md = "<font color='orange'>所选均在跑</font>"
+            elif conf_cnt > 0:
+                status_md = f"<font color='orange'>新起{new_cnt}/在跑{conf_cnt}</font>"
+            elif p_cost > 0:
+                status_md = f"<font color='grey'>…{pid[-8:]} · 耗¥{p_cost:,.0f} · Top{len(mats)}</font>"
+            else:
+                status_md = f"<font color='grey'>…{pid[-8:]} · Top{len(mats)}</font>"
+            proj_checker_elements.append({
+                "tag": "checker",
+                "name": f"p_{pid}",
+                "checked": default_checked,
+                "text": {
+                    "tag": "lark_md",
+                    "content": f"**{aweme}**{strong_mark} · {status_md}",
+                },
+            })
+        proj_checker_elements.append({"tag": "hr"})
+
+    submit_btn_txt = "确认起量（已勾选项目）" if len(targets) > 1 else f"确认起量（{len(targets)}个项目）"
+
     form_elements: list[dict[str, Any]] = [
+        *proj_checker_elements,
         *_build_raise_controls_elements(c),
         {"tag": "hr"},
         {
@@ -435,7 +485,7 @@ def build_drama_batch_card(bundle: dict[str, Any], ticket: str, expires_at: date
                     "elements": [{
                         "tag": "button",
                         "name": "btn_submit_batch",
-                        "text": {"tag": "plain_text", "content": f"确认起量（{len(targets)}个项目）"},
+                        "text": {"tag": "plain_text", "content": submit_btn_txt},
                         "type": "primary_filled",
                         "width": "fill",
                         "form_action_type": "submit",

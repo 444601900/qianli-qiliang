@@ -1974,6 +1974,29 @@ def handle_potential_batch_action(
                 } if sync_mode else None
             eff_selected = checked_pids
 
+        has_proj_checkers = any(re.fullmatch(r"p_[A-Za-z0-9_-]+", str(k)) for k in form_val.keys())
+        if source == "feishu" and has_proj_checkers and not eff_selected:
+            checked_pids = []
+            seen_pids: set[str] = set()
+            for t in (bundle.get("targets") or []):
+                pid = str(t.get("project_id") or "").strip()
+                if not pid or pid in seen_pids:
+                    continue
+                seen_pids.add(pid)
+                key = f"p_{pid}"
+                if key not in form_val:
+                    continue
+                raw_v = form_val.get(key)
+                if raw_v is True or str(raw_v).strip().lower() == "true":
+                    checked_pids.append(pid)
+            if not checked_pids:
+                return {
+                    "ok": False,
+                    "error": "请至少勾选 1 个项目，或点击「跳过」",
+                    "toast": {"type": "warning", "content": "请至少勾选 1 个项目，或点击「跳过」"},
+                } if sync_mode else None
+            eff_selected = checked_pids
+
         sel_mat_ids_out: list[str] = []
         ext_mat_set = {str(x).strip() for x in (selected_material_ids or []) if str(x).strip()}
         has_mat_checkers = any(re.fullmatch(r"m_\d+", str(k)) for k in form_val.keys())
