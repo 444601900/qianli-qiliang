@@ -23,6 +23,27 @@ BJ_TZ = timezone(timedelta(hours=8))
 _LOCAL_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _RATE_LOCK = threading.Lock()
 _LAST_REQ_TS = 0.0
+_COOLDOWN_UNTIL = 0.0
+
+
+def _reset_rate_limit_state() -> None:
+    """Reset process-wide OpenAPI throttle & cooldown timestamps (mainly for tests)."""
+    global _LAST_REQ_TS, _COOLDOWN_UNTIL
+    with _RATE_LOCK:
+        _LAST_REQ_TS = 0.0
+        _COOLDOWN_UNTIL = 0.0
+
+
+def _trigger_rate_cooldown(delay_sec: float) -> None:
+    """Extend shared cooldown window across all worker threads when hitting OE rate limits (40100/40110/40130)."""
+    global _COOLDOWN_UNTIL
+    d = max(0.0, float(delay_sec or 0.0))
+    if d <= 0:
+        return
+    with _RATE_LOCK:
+        until = time.monotonic() + d
+        if until > _COOLDOWN_UNTIL:
+            _COOLDOWN_UNTIL = until
 
 
 def beijing_now() -> datetime:
@@ -181,12 +202,16 @@ def request_token(token):
 
 def _throttle(min_interval: float = cfg.API_MIN_INTERVAL_SEC) -> None:
     global _LAST_REQ_TS
-    with _RATE_LOCK:
-        now = time.monotonic()
-        wait = min_interval - (now - _LAST_REQ_TS)
-        if wait > 0:
-            time.sleep(wait)
-        _LAST_REQ_TS = time.monotonic()
+    interval = max(0.0, float(min_interval or 0.0))
+    while True:
+        with _RATE_LOCK:
+            now = time.monotonic()
+            target = max(_COOLDOWN_UNTIL, _LAST_REQ_TS + interval)
+            wait = target - now
+            if wait <= 0:
+                _LAST_REQ_TS = now
+                return
+        time.sleep(min(wait, 1.0) if wait > 1.0 else wait)
 
 
 def oe_api_get(
@@ -232,7 +257,15 @@ def oe_api_get(
                 raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
             raise RuntimeError(f"巨量 access_token 失效（{code}）")
-        if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
+        if code in (40100, 40110, 40130):
+            delay = max(0.1, float(retry_base_delay)) * (attempt + 1)
+            # 触发全局共享冷却，阻止同进程其他工作线程继续顶撞频控导致雪崩
+            _trigger_rate_cooldown(min(delay, 4.0))
+            if attempt < attempts - 1:
+                time.sleep(delay)
+                continue
+            return last_payload
+        if code in (50000, 51010) and attempt < attempts - 1:
             time.sleep(max(0.1, float(retry_base_delay)) * (attempt + 1))
             continue
         return last_payload
@@ -289,7 +322,15 @@ def oe_api_post(
                 raise RuntimeError(f"巨量授权返回 code={code}，请检查 DramaRunOnly 续期及授权范围")
         if code in (40102, 40103):
             raise RuntimeError(f"巨量 access_token 失效（{code}）")
-        if code in (40100, 40110, 40130, 50000, 51010) and attempt < attempts - 1:
+        if code in (40100, 40110, 40130):
+            delay = max(0.1, float(retry_base_delay)) * (attempt + 1)
+            # 触发全局共享冷却，阻止同进程其他工作线程继续顶撞频控导致雪崩
+            _trigger_rate_cooldown(min(delay, 4.0))
+            if attempt < attempts - 1:
+                time.sleep(delay)
+                continue
+            return last_payload
+        if code in (50000, 51010) and attempt < attempts - 1:
             time.sleep(max(0.1, float(retry_base_delay)) * (attempt + 1))
             continue
         return last_payload

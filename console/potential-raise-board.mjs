@@ -317,6 +317,82 @@ function enrichTasksWithTestTier(tasks, testTierSet) {
   });
 }
 
+function parseBjTimeMs(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return NaN;
+  const normalized = s.includes('T') ? s : s.replace(' ', 'T');
+  const withTz = /([+-]\d{2}:?\d{2}|Z)$/i.test(normalized) ? normalized : `${normalized}+08:00`;
+  return Date.parse(withTz);
+}
+
+function enrichPendingBatchesWithActiveConflicts(pendingList, activeTasks, nowMs = Date.now()) {
+  const liveByPid = new Map();
+  for (const t of Array.isArray(activeTasks) ? activeTasks : []) {
+    if (!t || !t.is_active) continue;
+    const pid = String(t.project_id || '').trim();
+    if (!pid) continue;
+    const planEndMs = parseBjTimeMs(t.plan_end_time);
+    if (Number.isFinite(planEndMs) && planEndMs <= nowMs) continue;
+
+    let info = liveByPid.get(pid);
+    if (!info) {
+      info = { materialIds: new Set(), hasAllMaterials: false, tasks: [] };
+      liveByPid.set(pid, info);
+    }
+    const mType = String(t.materials_type || t.materialsType || t.material_type || t.materialType || '').trim().toUpperCase();
+    if (mType === 'ALL_MATERIALS' || mType === 'ALL') {
+      info.hasAllMaterials = true;
+    }
+    const taskMids = new Set();
+    for (const m of Array.isArray(t.materials) ? t.materials : []) {
+      const mid = String(m?.material_id || m?.materialId || '').trim();
+      if (mid) { info.materialIds.add(mid); taskMids.add(mid); }
+    }
+    for (const rawId of Array.isArray(t.material_ids) ? t.material_ids : []) {
+      const mid = String(rawId || '').trim();
+      if (mid) { info.materialIds.add(mid); taskMids.add(mid); }
+    }
+    info.tasks.push({
+      task_id: String(t.task_id || ''),
+      adjust_material_switch: String(t.adjust_material_switch || 'OFF').toUpperCase(),
+      raise_budget: Number(t.raise_budget || 0),
+      plan_end_time: String(t.plan_end_time || ''),
+      status_label: String(t.status_label || '调控中'),
+      material_type: mType,
+      material_ids: [...taskMids],
+    });
+  }
+
+  return (Array.isArray(pendingList) ? pendingList : []).map((entry) => {
+    const bundle = entry?.bundle;
+    const targets = Array.isArray(bundle?.targets) ? bundle.targets : null;
+    if (!targets || !targets.length) return entry;
+    const nextTargets = targets.map((t) => {
+      if (!t || typeof t !== 'object') return t;
+      const pid = String(t.project_id || '').trim();
+      const liveInfo = liveByPid.get(pid) || null;
+      const mergedIds = new Set(
+        (Array.isArray(t.active_conflict_material_ids) ? t.active_conflict_material_ids : [])
+          .map((x) => String(x || '').trim())
+          .filter(Boolean),
+      );
+      if (liveInfo) {
+        for (const mid of liveInfo.materialIds) mergedIds.add(mid);
+      }
+      return {
+        ...t,
+        active_conflict_material_ids: [...mergedIds],
+        active_all_materials: Boolean(t.active_all_materials || liveInfo?.hasAllMaterials),
+        active_running_tasks: liveInfo ? liveInfo.tasks : [],
+      };
+    });
+    return {
+      ...entry,
+      bundle: { ...bundle, targets: nextTargets },
+    };
+  });
+}
+
 export async function readPotentialRaiseSnapshot({
   repoRoot = DEFAULT_REPO_ROOT,
   retryQueuePath = GLOBAL_RETRY_QUEUE_PATH,
@@ -464,7 +540,7 @@ export async function readPotentialRaiseSnapshot({
       inflight: activeRefreshInflight,
       cooldownRemainingSec: activeCooldownRemSec,
     },
-    pendingBatches: activePending,
+    pendingBatches: enrichPendingBatchesWithActiveConflicts(activePending, activeTasks, nowMs),
     latestBundles: latest.drama_bundles || [],
     potentialMaterials: latest.potential_materials || [],
     history,
@@ -514,7 +590,9 @@ function runPythonModule(args, { repoRoot = DEFAULT_REPO_ROOT, pythonExe = DEFAU
       try { child.kill(); } catch {}
       const stdout = Buffer.concat(stdoutChunks).toString('utf8');
       const stderr = Buffer.concat(stderrChunks).toString('utf8');
-      resolvePromise({ ok: false, code: -1, timedOut:true, stdout, stderr: `${stderr}\ntimeout` });
+      const timeoutSec = Math.max(1, Math.round(timeoutMs / 1000));
+      const hint = `查询超时（超过 ${timeoutSec} 秒，timeout），可能触发巨量 40110 频控排队，请稍后重试或点击「强制刷新该区间」`;
+      resolvePromise({ ok: false, code: -1, timedOut: true, stdout, stderr: stderr ? `${stderr}\n${hint}` : hint });
     }, timeoutMs);
     child.stdout?.on('data', (d) => {
       stdoutChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(String(d), 'utf8'));
@@ -797,22 +875,31 @@ export async function handlePotentialRaiseWrite(path, body = {}, mode = 'shadow'
     if (!force) {
       const rangeCacheFile = join(rtDir, 'range_cache', `${startDate}_${endDate}.json`);
       const cached = readJsonSafe(rangeCacheFile, null);
-      const ttlMs = endDate < bjToday ? 1800 * 1000 : 300 * 1000;
+      const baseTtlMs = endDate < bjToday ? 1800 * 1000 : 300 * 1000;
+      const partialCache = Boolean(
+        cached && typeof cached === 'object' && (
+          cached.partial
+          || Number(cached.failed_accounts || 0) > 0
+          || Number(cached.rate_limited_accounts || 0) > 0
+          || (Array.isArray(cached.warnings) && cached.warnings.some((w) => /(40100|40110|40130|频控|限流|区间任务报表异常)/.test(String(w || ''))))
+        )
+      );
+      const ttlMs = partialCache ? Math.min(baseTtlMs, 60 * 1000) : baseTtlMs;
       const genMs = Date.parse(String(cached?.generated_at || ''));
       if (cached && cached.ok && Number.isFinite(genMs) && (nowMs - genMs) < ttlMs) {
-        return { status: 200, body: { ...cached, cache_hit: true } };
+        return { status: 200, body: { ...cached, partial: partialCache, cache_hit: true } };
       }
     }
 
     const args = ['-m', 'potential_raise.active_monitor', '--range', '--start-date', startDate, '--end-date', endDate];
     if (force) args.push('--force');
-    const r = await runPythonModule(args, { ...opts, repoRoot, timeoutMs: opts.timeoutMs || 90000 });
+    const r = await runPythonModule(args, { ...opts, repoRoot, timeoutMs: opts.timeoutMs || 180000 });
     if (r.parsed) {
       return { status: r.parsed.ok ? 200 : 400, body: r.parsed };
     }
     return {
-      status: r.ok ? 200 : 500,
-      body: r.ok ? { ok: true } : { ok: false, error: r.stderr || '查询区间起量数据失败' },
+      status: r.ok ? 200 : (r.timedOut ? 504 : 500),
+      body: r.ok ? { ok: true } : { ok: false, timed_out: Boolean(r.timedOut), error: (r.stderr || '').trim() || '查询区间起量数据失败' },
     };
   }
 

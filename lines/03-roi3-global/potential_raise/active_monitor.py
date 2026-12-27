@@ -33,7 +33,25 @@ META_REFRESH_IDLE_INTERVAL_SEC = 1800
 TASK_META_MIN_INTERVAL_SEC = 0.35
 RANGE_HISTORY_CACHE_TTL_SEC = 1800
 RANGE_INCLUDE_TODAY_CACHE_TTL_SEC = 300
+RANGE_PARTIAL_CACHE_TTL_SEC = 60
 RANGE_MAX_DAYS = 31
+
+
+def _is_partial_range_payload(payload: Any) -> bool:
+    """Detect whether a cached range payload is incomplete (e.g. truncated by 40110 rate limits)."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("partial"):
+        return True
+    if _to_int(payload.get("failed_accounts")) > 0 or _to_int(payload.get("rate_limited_accounts")) > 0:
+        return True
+    warns = payload.get("warnings")
+    if isinstance(warns, list):
+        for w in warns:
+            txt = str(w or "")
+            if any(tok in txt for tok in ("40100", "40110", "40130", "频控", "限流", "区间任务报表异常")):
+                return True
+    return False
 
 _TASK_METRICS = [
     "all_stat_cost_trend",
@@ -1458,7 +1476,15 @@ def refresh_active_raise_monitor(
             "budget_progress_pct": progress_pct,
             "estimated_hourly_cost": 0.0,
             "rate_mode": "warming",
+            "material_type": str(
+                task_meta.get("materialsType")
+                or task_meta.get("materials_type")
+                or task_meta.get("materialType")
+                or task_meta.get("material_type")
+                or ""
+            ).strip().upper(),
             "meta_synced_at": meta_synced_at or str(task_meta.get("meta_synced_at") or ""),
+            **({"material_ids": spec_mids} if spec_mids else {}),
             "materials": mats,
         }
 
@@ -1590,6 +1616,17 @@ def _load_range_history_context(
     seen_aids: set[str] = set()
     cached_projects: dict[str, dict[str, Any]] = {}
 
+    # 为账户白名单计算 ±1 天缓冲窗口（防止跨天任务漏扫，同时避免把几周前已停投的老账户全拉进区间查询）
+    pad_start = start_date
+    pad_end = end_date
+    try:
+        s_dt = datetime.strptime(start_date, "%Y-%m-%d").date()
+        e_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+        pad_start = (s_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+        pad_end = (e_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+    except Exception:
+        pass
+
     latest = _read_json_safe(latest_path, {})
     if isinstance(latest, dict):
         for pm in (latest.get("potential_materials") or []):
@@ -1612,13 +1649,20 @@ def _load_range_history_context(
 
     active_cache = _read_json_safe(active_cache_path, {})
     if isinstance(active_cache, dict):
+        cache_date = str(active_cache.get("date") or "").strip()[:10]
+        cache_in_window = bool(cache_date and pad_start <= cache_date <= pad_end)
         for t in (active_cache.get("tasks") or []):
             if not isinstance(t, dict):
                 continue
             tid = str(t.get("task_id") or "").strip()
             pid = str(t.get("project_id") or "").strip()
             aid = str(t.get("advertiser_id") or "").strip()
-            if aid and aid not in seen_aids:
+            t_st = str(t.get("start_time") or "")[:10]
+            t_ed = str(t.get("real_end_time") or t.get("plan_end_time") or t_st)[:10]
+            task_overlaps_window = cache_in_window or (
+                bool(t_st) and bool(t_ed) and t_st <= pad_end and t_ed >= pad_start
+            ) or (not t_st and not cache_date)
+            if aid and task_overlaps_window and aid not in seen_aids:
                 seen_aids.add(aid)
                 extra_aids.append(aid)
             if pid and pid not in cached_projects:
@@ -1652,6 +1696,7 @@ def _load_range_history_context(
                 at_txt = str(rec.get("at") or "")
                 at_date = at_txt[:10]
                 in_range = bool(at_date and start_date <= at_date <= end_date)
+                in_padded_range = bool(at_date and pad_start <= at_date <= pad_end) or (not at_date)
                 ro = rec.get("raise_options") or {}
                 drama = str(rec.get("drama_name") or "").strip()
                 for item in (rec.get("results") or []):
@@ -1668,7 +1713,7 @@ def _load_range_history_context(
                     pid = str(item.get("project_id") or "").strip()
                     aid = str(item.get("advertiser_id") or "").strip()
                     tid = str(item.get("task_id") or item.get("schedule_id") or "").strip()
-                    if aid and aid not in seen_aids:
+                    if aid and in_padded_range and aid not in seen_aids:
                         seen_aids.add(aid)
                         extra_aids.append(aid)
                     if pid and pid not in cached_projects:
@@ -1786,14 +1831,15 @@ def query_raise_tasks_range(
             "avg_roi_24h": res["today_avg_roi_24h"],
         }
 
-    # Range cache check
+    # Range cache check (partial / 40110-degraded caches use short 60s TTL instead of locking 30m)
     cache_file = range_cache_dir / f"{s_txt}_{e_txt}.json"
     ttl_sec = RANGE_HISTORY_CACHE_TTL_SEC if e_txt < today_text else RANGE_INCLUDE_TODAY_CACHE_TTL_SEC
     if not force:
         cached = _read_json_safe(cache_file, None)
         if isinstance(cached, dict) and cached.get("ok") and cached.get("start_date") == s_txt and cached.get("end_date") == e_txt:
             gen_dt = _parse_dt(cached.get("generated_at"), cur.tzinfo)
-            if gen_dt is not None and (cur - gen_dt).total_seconds() < ttl_sec:
+            eff_ttl = min(ttl_sec, RANGE_PARTIAL_CACHE_TTL_SEC) if _is_partial_range_payload(cached) else ttl_sec
+            if gen_dt is not None and (cur - gen_dt).total_seconds() < eff_ttl:
                 return {**cached, "cache_hit": True}
 
     warnings: list[str] = []
@@ -1856,6 +1902,21 @@ def query_raise_tasks_range(
         latest_path=latest_path,
         active_cache_path=active_cache_path,
     )
+
+    # 裁剪掉该区间内全部项目 0 消耗的僵尸/停投账户，防止大量无效请求顶爆巨量 40110 频控；
+    # 若所有项目均无消耗字段（如零点刚过或单测 mock），则保守保留原列表。
+    pruned_zero_cost_accounts = 0
+    if advertiser_ids and project_map:
+        pos_cost_aids = {
+            str(p.get("advertiser_id") or "").strip()
+            for p in project_map.values()
+            if _to_float(p.get("project_cost_today")) > 0 and str(p.get("advertiser_id") or "").strip()
+        }
+        if pos_cost_aids:
+            kept_aids = [aid for aid in advertiser_ids if aid in pos_cost_aids]
+            pruned_zero_cost_accounts = len(advertiser_ids) - len(kept_aids)
+            advertiser_ids = kept_aids
+
     seen_aids = set(advertiser_ids)
     for aid in extra_aids:
         if aid and aid not in seen_aids:
@@ -1864,6 +1925,10 @@ def query_raise_tasks_range(
     for pid, stub in cached_projects.items():
         if pid not in project_map:
             project_map[pid] = stub
+
+    range_workers = max(1, min(2, int(cfg.API_MAX_WORKERS)))
+    failed_aids: set[str] = set()
+    rate_limited_aids: set[str] = set()
 
     task_reports: dict[tuple[str, str], dict[str, Any]] = {}
     if advertiser_ids and eff_token:
@@ -1877,13 +1942,16 @@ def query_raise_tasks_range(
                 api_get_fn=api_get_fn,
             )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.API_MAX_WORKERS) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=range_workers) as ex:
             futs = {ex.submit(_scan_range_acct, aid): aid for aid in advertiser_ids}
             for fut in concurrent.futures.as_completed(futs):
                 aid = futs[fut]
                 try:
                     task_reports.update(fut.result())
                 except Exception as exc:
+                    failed_aids.add(aid)
+                    if _is_rate_limit_error(exc):
+                        rate_limited_aids.add(aid)
                     warnings.append(f"账户 {aid} 区间任务报表异常: {exc}")
 
     active_aids: list[str] = []
@@ -1906,13 +1974,16 @@ def query_raise_tasks_range(
                 api_get_fn=api_get_fn,
             )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.API_MAX_WORKERS) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=range_workers) as ex:
             futs = {ex.submit(_scan_range_mat, aid): aid for aid in active_aids}
             for fut in concurrent.futures.as_completed(futs):
                 aid = futs[fut]
                 try:
                     task_mat_reports.update(fut.result())
                 except Exception as exc:
+                    failed_aids.add(aid)
+                    if _is_rate_limit_error(exc):
+                        rate_limited_aids.add(aid)
                     warnings.append(f"账户 {aid} 区间素材明细异常: {exc}")
 
     merged_tasks: list[dict[str, Any]] = []
@@ -2050,6 +2121,7 @@ def query_raise_tasks_range(
     total_gmv = round(sum(_to_float(t.get("billing_gmv_24h")) for t in merged_tasks), 2)
     avg_roi = round((total_gmv / total_cost) if total_cost > 0 else 0.0, 2)
 
+    is_partial = bool(failed_aids)
     result = {
         "ok": True,
         "generated_at": cur.isoformat(),
@@ -2058,6 +2130,12 @@ def query_raise_tasks_range(
         "end_date": e_txt,
         "is_today": False,
         "cache_hit": False,
+        "partial": is_partial,
+        "scanned_accounts": len(advertiser_ids),
+        "pruned_zero_cost_accounts": pruned_zero_cost_accounts,
+        "failed_accounts": len(failed_aids),
+        "rate_limited_accounts": len(rate_limited_aids),
+        "cache_ttl_sec": RANGE_PARTIAL_CACHE_TTL_SEC if is_partial else ttl_sec,
         "active_count": len(active_tasks),
         "today_total_count": len(merged_tasks),
         "total_count": len(merged_tasks),

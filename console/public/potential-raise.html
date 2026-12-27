@@ -821,7 +821,7 @@
     let manHistoryTimer = null;
     let manualPreview = null;
     const pendingDrafts = new Map();
-    const pendingUnchecked = new Map();
+    const pendingProjOverrides = new Map();
 
     function getBjDateStr(offsetDays = 0) {
       const ms = Date.now() + 8 * 3600 * 1000 + Number(offsetDays || 0) * 86400 * 1000;
@@ -1329,18 +1329,26 @@
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--pr-mut)">
             ${q ? `<span>当前筛选 ${list.length} 个：消耗 <b>${fmtMoney(fCost)}</b> · 回收 <b>${fmtMoney(fGmv)}</b> · ROI <b>${fRoi.toFixed(2)}</b></span>` : ''}
-            ${warns.length ? `<span class="pr-badge warn">${warns.length} 条接口限流降级</span>` : ''}
+            ${(() => {
+              const failedAcctCnt = Number(mon.failed_accounts || 0);
+              const rlAcctCnt = Number(mon.rate_limited_accounts || 0);
+              const isPartialResult = Boolean(mon.partial || failedAcctCnt > 0 || rlAcctCnt > 0);
+              if (isPartialResult) {
+                return `<span class="pr-badge bad" title="部分账户触发巨量频控或查询异常，本份缓存仅保留 60 秒，可稍后点击「强制刷新该区间」补全">⚠ 缺 ${rlAcctCnt || failedAcctCnt} 户未拉全（${rlAcctCnt > 0 ? '40110 限流' : '接口异常'} · 短缓存）</span>`;
+              }
+              return warns.length ? `<span class="pr-badge warn">${warns.length} 条接口限流降级</span>` : '';
+            })()}
             ${dateRangeHtml}
           </div>
         </div>
-        ${warns.length ? `<details class="pr-warn-fold"><summary style="cursor:pointer">⚠ ${warns.length} 条查询降级提示（点击展开详情）</summary><div style="margin-top:5px;line-height:1.5">${warns.map((w) => `<div>· ${esc(w)}</div>`).join('')}</div></details>` : ''}`;
+        ${warns.length ? `<details class="pr-warn-fold"><summary style="cursor:pointer">⚠ ${(mon.partial || Number(mon.failed_accounts || 0) > 0 || Number(mon.rate_limited_accounts || 0) > 0) ? `部分账户未拉全（缺 ${Number(mon.rate_limited_accounts || 0) || Number(mon.failed_accounts || 0)} 户，缓存仅留 60 秒）· ` : ''}${warns.length} 条查询降级提示（点击展开详情）</summary><div style="margin-top:5px;line-height:1.5">${warns.map((w) => `<div>· ${esc(w)}</div>`).join('')}</div></details>` : ''}`;
 
       if (!isTodayMode && activeRangeLoading) {
         box.innerHTML = toolbar + `<div class="pr-empty">正在查询 ${esc(sDate)} ~ ${esc(eDate)} 巨量起量报表…</div>`;
         return;
       }
       if (!isTodayMode && activeRangeError) {
-        box.innerHTML = toolbar + `<div class="pr-empty" style="color:var(--pr-bad)">${esc(activeRangeError)}</div>`;
+        box.innerHTML = toolbar + `<div class="pr-empty" style="color:var(--pr-bad);display:flex;flex-direction:column;align-items:center;gap:10px"><div>${esc(activeRangeError)}</div><button type="button" class="pr-btn primary js-retry-range" style="height:28px;padding:0 12px;font-size:12px">重新拉取该区间</button></div>`;
         return;
       }
       if (!list.length) {
@@ -1602,8 +1610,11 @@
       for (const k of pendingDrafts.keys()) {
         if (!activeTickets.has(k)) pendingDrafts.delete(k);
       }
-      for (const k of pendingUnchecked.keys()) {
-        if (!activeTickets.has(k)) pendingUnchecked.delete(k);
+      for (const k of pendingProjOverrides.keys()) {
+        if (!activeTickets.has(k)) pendingProjOverrides.delete(k);
+      }
+      for (const k of pendingUncheckedMats.keys()) {
+        if (!activeTickets.has(k)) pendingUncheckedMats.delete(k);
       }
 
       const cfgObj = snap.config || {};
@@ -1612,12 +1623,102 @@
       const expDefBudget = Number(cfgObj.exploreRaiseBudget ?? 1000);
       const expDefHours = Number(cfgObj.exploreRaiseHours ?? 3);
 
+      const parseBjTimeMs = (raw) => {
+        const s = String(raw || '').trim();
+        if (!s) return NaN;
+        const norm = s.includes('T') ? s : s.replace(' ', 'T');
+        return Date.parse(/([+-]\d{2}:?\d{2}|Z)$/i.test(norm) ? norm : `${norm}+08:00`);
+      };
+      const extractShortAweme = (t) => {
+        const aw = String(t?.aweme_name || '').trim();
+        if (aw) return aw;
+        const m = String(t?.project_name || '').match(/_([^_#]+)#\d{8}$/);
+        if (m && m[1]) return m[1];
+        return String(t?.project_id || '').slice(-6);
+      };
+      const fmtRunningTaskBrief = (tasks) => {
+        if (!Array.isArray(tasks) || !tasks.length) return '';
+        const first = tasks[0] || {};
+        const modePrefix = String(first.adjust_material_switch || '').toUpperCase() === 'ON' ? '探' : '常';
+        const b = Number(first.raise_budget || 0);
+        const bTxt = b > 0 ? fmtMoney(b) : '';
+        const endTxt = String(first.plan_end_time || '').slice(11, 16);
+        const head = `${modePrefix}${bTxt}${endTxt ? ` 至${endTxt}` : ''}`;
+        return tasks.length > 1 ? `${head} 等${tasks.length}个` : head;
+      };
+      const liveActiveByPid = new Map();
+      const nowClientMs = Date.now();
+      for (const at of Array.isArray(snap.activeRaiseMonitor?.tasks) ? snap.activeRaiseMonitor.tasks : []) {
+        if (!at || !at.is_active) continue;
+        const pid = String(at.project_id || '').trim();
+        if (!pid) continue;
+        const endMs = parseBjTimeMs(at.plan_end_time);
+        if (Number.isFinite(endMs) && endMs <= nowClientMs) continue;
+        let info = liveActiveByPid.get(pid);
+        if (!info) {
+          info = { mids: new Set(), hasAll: false, tasks: [] };
+          liveActiveByPid.set(pid, info);
+        }
+        const mType = String(at.materials_type || at.materialsType || at.material_type || at.materialType || '').trim().toUpperCase();
+        if (mType === 'ALL_MATERIALS' || mType === 'ALL') info.hasAll = true;
+        const tMids = new Set();
+        for (const m of Array.isArray(at.materials) ? at.materials : []) {
+          const mid = String(m?.material_id || m?.materialId || '').trim();
+          if (mid) { info.mids.add(mid); tMids.add(mid); }
+        }
+        for (const rawId of Array.isArray(at.material_ids) ? at.material_ids : []) {
+          const mid = String(rawId || '').trim();
+          if (mid) { info.mids.add(mid); tMids.add(mid); }
+        }
+        info.tasks.push({
+          task_id: String(at.task_id || ''),
+          adjust_material_switch: String(at.adjust_material_switch || 'OFF').toUpperCase(),
+          raise_budget: Number(at.raise_budget || 0),
+          plan_end_time: String(at.plan_end_time || ''),
+          status_label: String(at.status_label || '调控中'),
+          material_type: mType,
+          material_ids: [...tMids],
+        });
+      }
+      const resolveTargetActiveConflict = (t) => {
+        const pid = String(t?.project_id || '').trim();
+        const live = liveActiveByPid.get(pid) || null;
+        const conflictMidSet = new Set(
+          (Array.isArray(t?.active_conflict_material_ids) ? t.active_conflict_material_ids : [])
+            .map((x) => String(x || '').trim())
+            .filter(Boolean)
+        );
+        if (live) {
+          for (const mid of live.mids) conflictMidSet.add(mid);
+        }
+        const hasAllActive = Boolean(t?.active_all_materials || live?.hasAll);
+        const taskById = new Map();
+        for (const rt of Array.isArray(t?.active_running_tasks) ? t.active_running_tasks : []) {
+          if (rt && typeof rt === 'object') taskById.set(String(rt.task_id || taskById.size), rt);
+        }
+        if (live) {
+          for (const rt of live.tasks) taskById.set(String(rt.task_id || taskById.size), rt);
+        }
+        return { conflictMidSet, hasAllActive, runningTasks: [...taskById.values()] };
+      };
+
       box.innerHTML = list.map((entry) => {
         const b = entry.bundle || {};
         const targets = b.targets || [];
+        const targetConflictMap = new Map();
+        for (const t of targets) {
+          targetConflictMap.set(String(t?.project_id || ''), resolveTargetActiveConflict(t));
+        }
         const pots = entry.kind === 'web'
           ? [...new Map(targets.flatMap(t=>t.materials||[]).map(m=>[String(m.material_id),m])).values()]
           : b.potential_materials || [];
+        const visiblePots = entry.kind === 'web' ? pots : pots.slice(0, 5);
+        const uncheckedMatsSet = pendingUncheckedMats.get(String(entry.ticket || '')) || null;
+        const checkedMatIds = new Set(
+          visiblePots
+            .map((p) => String(p?.material_id || '').trim())
+            .filter((mid) => mid && !(uncheckedMatsSet && uncheckedMatsSet.has(mid)))
+        );
         const isProc = entry.status === 'processing';
         const ro = entry.raise_options || null;
         const draft = pendingDrafts.get(String(entry.ticket || '')) || null;
@@ -1671,23 +1772,35 @@
               <div style="grid-column:1/-1">${renderDramaHistoryInline(b.drama_name || entry.drama_name)}</div>
               <div class="pr-subbox">
                 <div class="pr-subbox-hd"><span>${entry.kind==="web"?"项目可用素材":"全组织潜力素材信号"}（勾选要起量的素材）</span><span>消耗 · GMV / ROI · 时速</span></div>
-                ${(entry.kind === "web" ? pots : pots.slice(0, 5)).map((p) => {
+                ${visiblePots.map((p) => {
+                  const mid = String(p.material_id || '').trim();
                   const hasU = (p.lines || []).includes('universal') || Number(p.org_gmv_today || 0) > 0 || Number(p.org_roi_today || 0) > 0;
                   const subLine = hasU
                     ? `GMV ${fmtMoney(p.org_gmv_today || 0)} · ROI ${Number(p.org_roi_today || 0).toFixed(2)} · ${fmtMoney(p.gmv_1h_delta || 0)}/h`
                     : `${fmtMoney(p.gmv_1h_delta || 0)}/h`;
-                  const uncheckedMatsSet = pendingUncheckedMats.get(String(entry.ticket || '')) || null;
-                  const matChecked = !(uncheckedMatsSet && uncheckedMatsSet.has(String(p.material_id || '')));
+                  const matChecked = checkedMatIds.has(mid);
+                  const runningAwemes = [];
+                  for (const t of targets) {
+                    const tc = targetConflictMap.get(String(t?.project_id || ''));
+                    if (tc && (tc.hasAllActive || tc.conflictMidSet.has(mid))) {
+                      const aw = extractShortAweme(t);
+                      if (aw && !runningAwemes.includes(aw)) runningAwemes.push(aw);
+                    }
+                  }
+                  const runningMatBadge = runningAwemes.length
+                    ? `<span class="pr-badge ok" title="该素材在以下项目已有起量任务在跑：${esc(runningAwemes.join('、'))}">起量中：${esc(runningAwemes.join('、'))}</span>`
+                    : '';
                   return `
-                  <label class="pr-item-row" style="cursor:pointer">
+                  <label class="pr-item-row" style="cursor:${isProc ? 'not-allowed' : 'pointer'};${matChecked ? '' : 'opacity:.62'}">
                     <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
-                      <input type="checkbox" class="js-mat-chk" data-ticket="${esc(entry.ticket)}" value="${esc(p.material_id)}" ${matChecked ? 'checked' : ''} ${isProc ? 'disabled' : ''} style="margin-top:3px" />
+                      <input type="checkbox" class="js-mat-chk" data-ticket="${esc(entry.ticket)}" value="${esc(mid)}" ${matChecked ? 'checked' : ''} ${isProc ? 'disabled' : ''} style="margin-top:3px" />
                       <div class="pr-item-main">
-                        <div class="pr-item-name">${esc((p.material_name || p.material_id || '').slice(0, 52))}</div>
+                        <div class="pr-item-name">${esc((p.material_name || mid || '').slice(0, 52))}</div>
                         <div class="pr-item-meta">
-                          <span class="mono copy-id" data-copy="${esc(p.material_id)}">${esc(p.material_id)}</span>
+                          <span class="mono copy-id" data-copy="${esc(mid)}">${esc(mid)}</span>
                           <span>${p.account_count || 1} 户</span>
                           ${(p.hit_tags || []).map((t) => `<span class="pr-badge hot">${esc(t)}</span>`).join('')}
+                          ${runningMatBadge}
                         </div>
                       </div>
                     </div>
@@ -1699,19 +1812,66 @@
                 }).join('')}
               </div>
               <div class="pr-subbox">
-                <div class="pr-subbox-hd"><span>命中你的启用中全域项目（勾选需要起量的项目）</span><span>同剧交集素材</span></div>
+                <div class="pr-subbox-hd"><span>命中你的启用中全域项目（勾选需要起量的项目）</span><span>已选/交集素材</span></div>
                 ${targets.map((t) => {
+                  const pid = String(t.project_id || '');
                   const q = getProjectDeleteQuota(t.project_id, t.delete_count_7d);
-                  const chkDisabled = (isProc || q.locked) ? 'disabled' : '';
-                  const uncheckedSet = pendingUnchecked.get(String(entry.ticket || '')) || null;
-                  const isChecked = !q.locked && !(uncheckedSet && uncheckedSet.has(String(t.project_id)));
+                  const tc = targetConflictMap.get(pid) || { conflictMidSet: new Set(), hasAllActive: false, runningTasks: [] };
+                  const { conflictMidSet, hasAllActive, runningTasks } = tc;
+                  const tMats = Array.isArray(t.materials) ? t.materials : [];
+                  const selectedInTarget = tMats.filter((m) => checkedMatIds.has(String(m?.material_id || '').trim()));
+                  const hitCnt = selectedInTarget.length;
+                  const conflictSelectedCnt = hasAllActive
+                    ? hitCnt
+                    : selectedInTarget.filter((m) => conflictMidSet.has(String(m?.material_id || '').trim())).length;
+                  const netNewCnt = Math.max(0, hitCnt - conflictSelectedCnt);
+                  const blockedByActive = !effStopOld && (hasAllActive || (hitCnt > 0 && netNewCnt === 0));
+                  const blockedByNoHit = hitCnt === 0;
+                  const isRowDisabled = isProc || q.locked || blockedByActive || blockedByNoHit;
+                  const chkDisabled = isRowDisabled ? 'disabled' : '';
+                  const projOverrideMap = pendingProjOverrides.get(String(entry.ticket || '')) || null;
+                  let isChecked = false;
+                  if (!isRowDisabled) {
+                    if (projOverrideMap && projOverrideMap.has(pid)) {
+                      isChecked = Boolean(projOverrideMap.get(pid));
+                    } else if (!effStopOld && conflictSelectedCnt > 0) {
+                      isChecked = false;
+                    } else {
+                      isChecked = true;
+                    }
+                  }
                   const chkAttr = isChecked ? 'checked' : '';
+                  const brief = fmtRunningTaskBrief(runningTasks);
+                  let activeBadgeHtml = '';
+                  if (hasAllActive || runningTasks.length || conflictSelectedCnt > 0) {
+                    if (effStopOld) {
+                      activeBadgeHtml = `<span class="pr-badge warn" style="margin-left:6px">将停旧重开${brief ? ' · ' + esc(brief) : ''}</span>`;
+                    } else {
+                      const tip = hasAllActive
+                        ? '该项目已有全量起量任务在跑，不停旧模式下不可重复起量'
+                        : (conflictSelectedCnt > 0
+                          ? `所选素材中有 ${conflictSelectedCnt} 条正在本项目起量中，提交时将自动跳过冲突素材`
+                          : '该项目当前有其他起量任务在跑');
+                      const suffix = (!blockedByActive && conflictSelectedCnt > 0) ? `（${conflictSelectedCnt}条冲突跳过）` : '';
+                      activeBadgeHtml = `<span class="pr-badge ${blockedByActive ? 'ok' : 'warn'}" style="margin-left:6px" title="${esc(tip)}">🟢 起量中${brief ? ' · ' + esc(brief) : ''}${suffix}</span>`;
+                    }
+                  }
+                  let rightBadgeHtml = `<span class="pr-badge univ">已选 ${hitCnt}/${tMats.length} 素材</span>`;
+                  if (blockedByActive) {
+                    rightBadgeHtml = `<span class="pr-badge" style="color:var(--pr-ok);border-color:rgba(34,197,94,.35)">${hasAllActive ? '全量在跑 · 不可选' : '所选均在跑 · 不可选'}</span>`;
+                  } else if (blockedByNoHit) {
+                    rightBadgeHtml = `<span class="pr-badge warn">无交集素材</span>`;
+                  } else if (!effStopOld && conflictSelectedCnt > 0) {
+                    rightBadgeHtml = `<span class="pr-badge warn" title="提交时仅会为未在跑的 ${netNewCnt} 条素材新建起量，自动跳过已在跑的 ${conflictSelectedCnt} 条">仅新起 ${netNewCnt} · ${conflictSelectedCnt}在跑</span>`;
+                  } else if (effStopOld && (hasAllActive || conflictSelectedCnt > 0)) {
+                    rightBadgeHtml = `<span class="pr-badge warn">停旧重开 ${hitCnt}/${tMats.length}</span>`;
+                  }
                   return `
-                  <label class="pr-item-row" style="cursor:${q.locked ? 'not-allowed' : 'pointer'};${q.locked ? 'opacity:.6' : ''}">
+                  <label class="pr-item-row" style="cursor:${isRowDisabled ? 'not-allowed' : 'pointer'};${isRowDisabled ? 'opacity:.6' : ''}">
                     <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1">
                       <input type="checkbox" class="js-proj-chk" data-ticket="${esc(entry.ticket)}" value="${esc(t.project_id)}" ${chkAttr} ${chkDisabled} style="margin-top:3px" />
                       <div class="pr-item-main">
-                        <div class="pr-item-name">${esc((t.project_name || t.project_id || '').slice(0, 50))} ${renderDeleteQuotaBadge(t.project_id, t.delete_count_7d)}</div>
+                        <div class="pr-item-name">${esc((t.project_name || t.project_id || '').slice(0, 50))} ${renderDeleteQuotaBadge(t.project_id, t.delete_count_7d)} ${activeBadgeHtml}</div>
                         <div class="pr-item-meta">
                           <span class="mono">项目 ${esc(t.project_id)}</span>
                           <span class="mono">户 ${esc(t.advertiser_id)}</span>
@@ -1721,7 +1881,7 @@
                         </div>
                       </div>
                     </div>
-                    <span class="pr-badge univ">Top ${(t.materials || []).length} 素材</span>
+                    ${rightBadgeHtml}
                   </label>`;
                 }).join('')}
               </div>
@@ -1864,7 +2024,9 @@
         } else {
           activeRangeData = res.data || {};
           const cnt = Number(res.data?.total_count ?? (res.data?.tasks || []).length ?? 0);
-          toast(`已加载 ${startDate}${endDate !== startDate ? ' ~ ' + endDate : ''}：共 ${cnt} 个任务${res.data?.cache_hit ? '（缓存命中）' : ''}`);
+          const partialGap = Number(res.data?.rate_limited_accounts || res.data?.failed_accounts || 0);
+          const partialTip = (res.data?.partial || partialGap > 0) ? `（⚠ 缺 ${partialGap || '?'} 户限流未拉全，60s后可重试）` : '';
+          toast(`已加载 ${startDate}${endDate !== startDate ? ' ~ ' + endDate : ''}：共 ${cnt} 个任务${res.data?.cache_hit ? '（缓存命中）' : ''}${partialTip}`);
         }
       } finally {
         activeRangeLoading = false;
@@ -2350,7 +2512,7 @@
         await loadActiveRange(s, e, false);
         return;
       }
-      if (ev.target.closest('#activeRefreshBtn')) {
+      if (ev.target.closest('#activeRefreshBtn') || ev.target.closest('.js-retry-range')) {
         if (curActiveDatePreset === 'today') {
           await triggerActiveRefresh(true);
         } else {
@@ -2706,6 +2868,9 @@
         tip.classList.toggle('on', stopOld);
       }
       pendingDrafts.set(ticket, { sw, stopOld, budget: Number(inpB.value), hours: Number(inpH.value) });
+      if (ev.target === chkStop) {
+        renderPending();
+      }
     });
     qs('#panel-pending').addEventListener('change', (ev) => {
       const matChk = ev.target.closest('.js-mat-chk');
@@ -2717,6 +2882,7 @@
           if (!set) { set = new Set(); pendingUncheckedMats.set(ticket, set); }
           if (matChk.checked) set.delete(mid);
           else set.add(mid);
+          renderPending();
         }
         return;
       }
@@ -2725,10 +2891,9 @@
       const ticket = String(projChk.dataset.ticket || '');
       const pid = String(projChk.value || '');
       if (!ticket || !pid) return;
-      let set = pendingUnchecked.get(ticket);
-      if (!set) { set = new Set(); pendingUnchecked.set(ticket, set); }
-      if (projChk.checked) set.delete(pid);
-      else set.add(pid);
+      let map = pendingProjOverrides.get(ticket);
+      if (!map) { map = new Map(); pendingProjOverrides.set(ticket, map); }
+      map.set(pid, Boolean(projChk.checked));
     });
     qs('#panel-pending').addEventListener('input', (ev) => {
       const row = ev.target.closest('.pr-pending-opts');
@@ -2778,7 +2943,7 @@
           raiseOptions: { adjustMaterialSwitch: sw, budget, hours, stopExistingTasks: stopOld },
         });
         toast(res.ok ? `起量结果 · 成功 ${res.data.ok_count??0} · 重试 ${res.data.queued_count??0} · 失败 ${res.data.fail_count??0}，请核对起量记录` : `${res.data?.error || '提交失败'}`);
-        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); pendingUncheckedMats.delete(ticket); }
+        if (res.ok) { pendingDrafts.delete(ticket); pendingProjOverrides.delete(ticket); pendingUncheckedMats.delete(ticket); }
         await load();
         return;
       }
@@ -2787,7 +2952,7 @@
         const ticket = btnCancel.dataset.ticket;
         const res = await apiPost('/api/potential-raise/action', { action: 'cancel', ticket });
         toast(res.ok ? '已取消并置入冷却' : `${res.data?.error || '取消失败'}`);
-        if (res.ok) { pendingDrafts.delete(ticket); pendingUnchecked.delete(ticket); }
+        if (res.ok) { pendingDrafts.delete(ticket); pendingProjOverrides.delete(ticket); pendingUncheckedMats.delete(ticket); }
         await load();
       }
     });

@@ -362,12 +362,22 @@ def build_drama_batch_card(bundle: dict[str, Any], ticket: str, expires_at: date
             del_badge = f" · <font color='red'>⚠近7日删{del_cnt}/4(禁停旧)</font>"
         elif del_cnt > 0:
             del_badge = f" · <font color='orange'>近7日删{del_cnt}/4</font>"
+        conflict_ids = {str(x) for x in (t.get("active_conflict_material_ids") or []) if x}
+        conf_cnt = sum(1 for m in mats if str(m.get("material_id") or "") in conflict_ids)
+        new_cnt = max(0, len(mats) - conf_cnt)
+        if conf_cnt > 0:
+            del_badge += f" · <font color='orange'>已有{conf_cnt}条素材在跑</font>"
         cost_col = f"**¥{p_cost:,.0f}**\n<font color='grey'>GMV ¥{p_gmv:,.0f}</font>" if has_p_met else "<font color='grey'>—</font>"
         roi_md = _fmt_roi_md(p_roi, has_value=has_p_met and (p_cost > 0 or p_gmv > 0 or p_roi > 0), prefix="ROI ")
+        mat_tag = (
+            f"<text_tag color='orange'>新起{new_cnt}/在跑{conf_cnt}</text_tag>"
+            if conf_cnt > 0
+            else f"<text_tag color='blue'>Top{len(mats)}</text_tag>"
+        )
         proj_rows.append([
             f"**{aweme}**\n<font color='grey'>…{pid[-8:]}</font>{del_badge}",
             cost_col,
-            f"{roi_md}\n<text_tag color='blue'>Top{len(mats)}</text_tag>",
+            f"{roi_md}\n{mat_tag}",
         ])
     proj_title = f"**命中你的目标项目（共 {len(targets)} 个）**"
     if len(targets) > 8:
